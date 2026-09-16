@@ -16,10 +16,9 @@ and serialization.
 It also uses a new approach, that every function also accepts an implicit argument besides the explicit,
 and returns an extra implicit value.
 
-The inspirations for this project were [Nix](nixos.org), [Guix](guix.gnu.org), [Bazel](bazel.build),
+The inspirations for this project were [Nix](nixos.org), [Guix](guix.gnu.org), [Bazel](bazel.build), [Python](python.org), and others.
 
 \* the language has side-effects on IO.
-[Python](python.org), and others.
 # An Imagined Example
 Downloading and building GNU *hello*:
 ```hashed
