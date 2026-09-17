@@ -1,53 +1,6 @@
 #include <tree_sitter.h/api.h>
+#include "src/utf8_decoder.c"
 
-enum err_phase {
-  MKDIR,
-  MMAP,
-  NO_ERROR,
-  NOTDIR,
-  OPEN,
-  PATHTOOLONG,
-  STAT,
-  FILEINTOMEM,
-  FILENOTASCII,
-  INCLUDE_RECORD_SYNTAX_NO_OPENING,
-  MEMFILE_LINE_NORMALIZE,
-};
-
-union err_record {
-  enum errphase phase;
-  int errno;
-  const char *path;
-  usize_t line_number;
-};
-
-#define ERR_STACK_CAP 1024
-thread_local struct err_record err_stack[ERRSTACK_CAP];
-thread_local int err_stack_len = 0;
-thread_local jmp_buf err_jmp_buf;
-void err_push_record(union err_record record) {
-  if (errstack_len == ERRSTACK_CAP) {
-    fprintf(stderr, "CRASH! The error stack has overflowed.");
-    exit(2);
-  }
-  errstack[errstack_len] = record;
-  errstack_len++;
-}
-void err_push_errno() {
-  err_push_record({ .errno = errno });
-}
-void err_push_path(const char *path) {
-  err_push_record({ .path = path });
-}
-void err_push_line_number(usize_t line_number) {
-  err_push_record({ .line_number = line_number });
-}
-int err_catch() {
-  if (setjmp(err_jmp_buf)) {
-
-  }
-  return 0;
-}
 int debug = 0;
 void debug(const char *fmt, ...) {
   if (debug) {
@@ -59,12 +12,24 @@ void debug(const char *fmt, ...) {
   }
 }
 
-typedef struct char *path_t;
-typedef int file_t;
+int32_t decode_utf8(const char *text, usize_t textlen, const usize_t *length) {
+  if (length == textlen) return -2;
+  usize_t backup_length = 0;
+  if (length == NULL) length = &backup_length;
+  uint32_t codep;
+  uint32_t state = 0;
+  while (state > 1) { 
+    if (length == textlen) return -2;
+    utf8_decode(&state, &codep, *text);
+    text++;
+    length++;
+  }
+  if (state == 1) return -1;
+  return codep;
+}
 
-path_t subpath(path_t path, const char *child_name) {
+char *subpath(const char *path, const char *child_name) {
   if (strlen(path) + strlen(child_name) + 1 >= PATH_MAX) {
-    throw({ .type = PATHTOOLONG });
     return NULL;
   }
   path_t subpath = malloc(PATH_MAX);
@@ -74,148 +39,37 @@ path_t subpath(path_t path, const char *child_name) {
   return subpath;
 }
 
-void dealloc_path(path_t path) {
-  free(path);
-}
-
-void mkdir_if_not_exists(path_t path) {
+int mkdir_unless_exists(const char *path) {
   struct stat statbuf;
   if (stat(path, &statbuf) == -1) {
     if (errno == ENOENT) {
       if (mkdir(dir.path, 0755) == -1) {
-        err_push_errno();
-        err_push_path(path);
-        err_push_type(MKDIR);
-        return;
+        return -1;
       }
-      return;
+      return 0;
     }
-    err_push_errno();
-    err_push_path(path);
-    err_push_type(STAT);
-    return;
+    return -1;
   }
-  if (S_IFDIR(statbuf.st_mode)) return;
-  err_push_path(path);
-  err_push_type(NOTDIR);
-  return;
+  if (S_IFDIR(statbuf.st_mode)) return 0;
+  errno = ENOTDIR;
+  return -1;
 }
 
-enum open_file_mode {
-  WRITE_ONLY_CREATE_TRUNCATE,
-  READ_ONLY,
-};
-
-file_t open_file(path_t path, enum open_file_mode mode) {
-  int flags;
-  switch mode {
-    case WRITE_ONLY_CREATE_TRUNCATE:
-      flags = O_WRONLY | O_CREAT | O_TRUNC;
-      break;
-    case READ_ONLY:
-      flags = O_RDONLY;
-      break;
-    default: assert(0);
-  }
-  int fd = open(file.path, flags);
-  if (fd == -1) {
-    err_push_errno();
-    err_push_type(OPEN);
-    return;
-  }
-  return fd;
-}
-
-typedef struct memfile {
-  char *data;
-  usize_t len;
-} memfile_t;
-
-int if_memfile_ascii(memfile_t file) {
-  return true;
-}
-
-memfile_t file_into_mem(path_t path) {
+char *mmap_file(path_t path, usize_t *len) {
   struct stat statbuf;
   if (stat(path, &statbuf) == -1) {
-    err_push_errno();
-    err_push_path(path);
-    err_push_type(STAT);
-    return;
+    return NULL;
   }
-
-  file_t open_file = open_file(path, READ_ONLY);
-  if (nerrors()) return;
-
+  int fd = open(path, O_RDONLY);
+  if (fd == -1) return NULL;
   void *memblock = mmap(NULL, statbuf.st_size, PROT_READ, MAP_PRIVATE, open_file, 0);
+  close(fd);
   if (memblock == NULL) {
-    err_push_errno();
-    err_push_path(path);
-    err_push_type(MMAP);
-    return;
+    return NULL;
   }
-
-  for (usize_t i = 0; i < statbuf.st_size; i++) {
-    if (memblock[i] & 0x80) {
-      err_push_path(path);
-      err_push_type(FILENOTASCII);
-      return;
-    }
-  }
-
-  return { .data = (char *) memblock, .len = statbuf.st_size };
+  *len = statbuf.st_size;
+  return memblock;
 }
-
-void memfile_free(memfile_t file) {
-  munmap(file.data, file.len);
-}
-
-memfile_t memfile_line_normalize(memfile_t file) {
-  memfile_t new_file = { .data = mmap(NULL, file.len, PROT_READ | PROT_WRITE,
-      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0), .len = file.len };
-  memcpy(file.data, new_file.data, file.len);
-  char *new_data_end_exclusive = new_file.data;
-  char *old_data_beggining = new_file.data;
-  while (1) {
-    if (old_data_beggining == new_file.data + new_file.len) break;
-    if (*old_data_beggining == '\r') {
-      *new_data_end_exclusive = '\n';
-      new_data_end_exclusive++;
-      old_data_beggining++;
-      if (old_data_beggining == new_file.data + new_file.len) break;
-      if (*old_data_beggining == '\n') {
-        old_data_beggining++;
-      }
-      continue;
-    }
-    if (*old_data_beggining == '\n' || *old_data_beggining == 'v' || *old_data_beggining == '\f'
-        || *old_data_beggining == '\x85') {
-      *new_data_end_exclusive = '\n';
-      new_data_end_exclusive++;
-      old_data_beggining++;
-      continue;
-    }
-    *new_data_end_exclusive = *old_data_begging;
-    new_data_end_exclusive++;
-    old_data_beggining++;
-  }
-  new_file.len = (usize_t) (new_data_end_exclusive - new_file.data - 1);
-  return new_file;
-}
-
-struct include_record {
-  char type; // " or <
-  usize_t line;
-  char *content;
-};
-
-struct includes {
-  struct include_record *records;
-  usize_t n;
-  memfile_t source;
-};
-
-#define MAX_INCLUDE_RECORDS 1024
 
 int if_include_content_char(char ch) {
   return ch >= 'a' && ch <= 'z' ||
@@ -224,226 +78,196 @@ int if_include_content_char(char ch) {
     ch == ':';
 }
 
-struct includes parse_includes_file(path_t path) {
-  memfile_t memfile = file_into_mem(path);
-  if (nerrors()) {
-    err_push_type(FILEINTOMEM);
-    return;
+struct text_point {
+  usize_t byte;
+  usize_t column;
+  usize_t line;
+};
+
+struct text_point text_point_zero() {
+  return {
+    .byte = 0,
+    .column = 0,
+    .line = 0,
+  };
+}
+
+struct utf8_iterator {
+  const char *cursor;
+  int32_t lookahead;
+  usize_t bytes_left;
+  struct text_point point;
+}
+
+int advance(struct utf8_iterator *iter) {
+  usize_t len;
+  int32_t cp = decode_utf8(iter.cursor, iter.bytes_left, &len);
+  if (cp == -1) {
+    return -1;
   }
-  memfile_t nor_memfile = memfile_line_normalize(memfile);
-  memfile_free(memfile);
-  if (err_nrecords()) {
-    err_push_type(MEMFILE_LINE_NORMALIZE);
-    return;
+  if (cp == -2) {
+    iter.lookahead = -1;
+    return 0;
   }
-  struct includes includes = { .records = malloc(sizeof(struct include_record) * MAX_INCLUDE_RECORDS),
-    .n = 0, .source = nor_memfile };
-  usize_t line = 1;
-  char *cursor = nor_memfile.data;
-  int if_too_many_records = 0;
+  iter.lookahead = cp;
+  iter.cursor += len;
+  iter.bytes_left -= len;
+  iter.point.byte += len;
+  iter.point.column++;
+  if (iter.lookahead == '\n' || iter.lookahead == '\r' || iter.lookahead == 0x85 ||
+      iter.lookahead == '\v' || iter.lookahead == '\f' || iter.lookahead == 0x2028 ||
+      iter.lookahead == 0x2029) {
+    iter.lookahead = '\n';
+    iter.point.column = 0;
+    iter.point.line++;
+  }
+  if (iter.lookahead == '\r') {
+    cp = decode_utf8(iter.cursor, iter.bytes_left, &len);
+    if (cp < 0) return 0;
+    if (cp == '\n') {
+      iter.cursor++;
+      iter.bytes_left--;
+      iter.point.byte++;
+    }
+  }
+  return 0;
+}
+
+int utf8_iterator(const char *text, const usize_t len, struct utf8_iterator *iter) {
+  struct utf8_iterator = { .cursor = text, .bytes_left = len };
+  return advance(&utf8_iterator);
+}
+
+struct include {
+  struct text_point start;
+  struct text_point end;
+};
+
+int is_include_content(char to_check) {
+  return
+    to_check >= 'a' && to_check <= 'z' ||
+    to_check >= 'A' && to_check <= 'Z' ||
+    to_check == '_' ||
+    to_check == '-' ||
+    to_check == ':' ||
+    to_check == '/';
+}
+
+int parse_include(struct utf8_iter *iter, struct include *include) {
+  include->start = utf8_iter.point;
+  char mode;
+  switch (iter->lookahead) {
+    case '"':
+      mode = '"';
+      break;
+    case '<':
+      mode = '<';
+      break;
+    default:
+      return -2;
+  }
+  if (advance(iter) == -1) return -1;
+  if (!is_include_content(include->lookahead)) {
+    return -3;
+  }
+  if (advance(iter) == -1) return -1;
+  while (is_include_content(include->lookahead)) {
+    if (advance(iter) == -1) return -1;
+  }
+  if (mode == '"' && include->lookahead != '"') return -4;
+  if (mode == '<' && include->lookahead != '>') return -5;
+  if (advance(iter) == -1) return -1;
+  return 0;
+}
+
+int skip_whitespace(struct utf8_iter *iter) {
+  while (
+      iter.lookahead == '\t' ||
+      iter.lookahead == '\n' ||
+      iter.lookahead == '\v' ||
+      iter.lookahead == '\f' ||
+      iter.lookahead == '\r' ||
+      iter.lookahead == ' ' ||
+      iter.lookahead == 0x85 ||
+      iter.lookahead == 0xa0 ||
+      iter.lookahead == 0x1680 ||
+      iter.lookahead >= 0x2000 && iter.lookahead <= 0x200a ||
+      iter.lookahead == 0x2028 ||
+      iter.lookahead == 0x2029 ||
+      iter.lookahead == 0x202f ||
+      iter.lookahead == 0x205f ||
+      iter.lookahead == 0x3000 
+    ) if (advance(iter) == -1) return -1;
+  return 0;
+}
+
+struct include *parse_includes(const char *path, usize_t *n,
+    char **mfile, usize_t *flen, struct text_point *err_point) {
+  *mfile = mmap_file(path, flen);
+  if (*mfile == NULL) {
+    errno = -1;
+    return NULL;
+  }
+  struct utf8_iterator iter;
+  if (utf8_iterator(*mfile, *flen, &iter) == -1) {
+    errno = -2;
+    return NULL;
+  }
+  usize_t includes_cap = 1024;
+  struct include *includes = malloc(sizeof(struct include) * includes_cap);
+  usize_t nincludes = 0;
+  struct include include;
+  if (skip_whitespace(&iter) == -1) {
+    free(includes);
+    munmap(*mfile, *flen);
+    errno = -2;
+    *err_point = iter.point;
+    return NULL;
+  }
+  include.start = iter.point;
   while (1) {
-    struct include_record record;
-    if (cursor == nor_memfile.data + nor_memfile.len) break;
-    if (*cursor == '\n') {
-      cursor++;
-      line++;
-      continue;
+    int x = parse_include(&iter);
+    switch (x) {
+      case -2:
+        if (iter.lookahead == -1) break;
+        free(includes);
+        munmap(*mfile, *flen);
+        errno = -3;
+        *err_point = iter.point;
+        return NULL;
+      default:
+        free(includes);
+        munmap(*mfile, *flen);
+        errno = x - 1;
+        *err_point = iter.point;
+        return NULL;
     }
-    record.line = line;
-    if (*cursor != '"' && *cursor != '<') {
-      err_push_line_number(line);
-      err_push_type(INCLUDE_RECORD_SYNTAX_NO_OPENING);
-      return {};
+    include.end = iter.point;
+    if (skip_whitespace(&iter) == -1) {
+      free(includes);
+      munmap(*mfile, *flen);
+      errno = -2;
+      *err_point = iter.point;
+      return NULL;
     }
-    record.type = *cursor;
-    cursor++;
-    if (cursor == nor_memfile.data + nor_memfile.len) {
-      err_push_line_number(line);
-      err_push_type(INCLUDE_RECORD_SYNTAX_NO_CONTENT);
-      return {};
+    if (nincludes + 1 >= includes_cap) {
+      includes_cap = nincludes * 2;
+      includes = realloc(includes, sizeof(struct include) * includes_cap);
     }
-    record.content = cursor;
-    if (if_include_content_char(*cursor)) cursor++;
-    else {
-      err_push_line_number(line);
-      err_push_type(INCLUDE_RECORD_SYNTAX_WRONG_CHAR_IN_CONTENT_PLACE);
-      return {};
-    }
-    while (cursor != nor_memfile.data + nor_memfile.len 
-        && if_include_content_char(*cursor)) cursor++;
-    if (cursor == nor_memfile.data + nor_memfile.len) {
-      err_push_line_number(line);
-      err_push_type(INCLUDES_SYNTAX_UNCLOSED_CONTENT);
-      return {};
-    }
-    if (record.type == '"' && *cursor != '"' ||
-        record.type == '<' && *cursor != '>' {
-      err_push_line_number(line);
-      if (record.type == '"') err_push_type(INCLUDE_SYNTAX_EXPECTED_DOUBLE_QUOTE);
-      else err_push_type(INCLUDE_SYNTAX_EXPECTED_CLOSING_ANGLE);
-      return {};
-    }
-    *cursor = '\0';
-    cursor++;
-    if (cursor == nor_memfile.data + nor_memfile.len) break;
-    if (*cursor != '\n') {
-      err_push_line_number(line);
-      err_push_type(INCLUDE_SYNTAX_EXPECTED_NEW_LINE);
-      return {};
-    }
-    if (includes.n == MAX_INCLUDE_RECORDS) {
-      if_too_many_records = 1;
-      continue;
-    }
-    includes.records[includes.n] = record;
-    includes.n++;
+    includes[nincludes] = include;
+    nincludes++;
   }
   return includes;
 }
 
-void handle_includes_file(file_t srcdir, file_t realsrcdir) {
-  file_t open_file = subpath(
-}
-
-typedef struct generate_real_source {
-  enum generate_real_source_error_type type;
-  union {
-    mkdir_if_not_exists_t mine;
-  } extra;
-} generate_real_source_t;
-
-generate_real_source_t generate_real_source(file_t srcdir, file_t realsrcpath) {
-  mkdir_if_not_exists_t mkdir_if_not_exists = mkdir_if_not_exists(realsrcpath);
-  if (mkdir_if_not_exists.errno != 0) return { .type = MKDIR, .extra = {
-    .mine = mkdir_if_not_exists, } };
-
-
-}
-
-int handle_one_dot_c_file(
-    int dot_c_file,
-    char dot_c_file_path,
-    int new_dot_c_file,
-    char new_dot_c_file_path,
-    int dot_h_file,
-    char dot_h_file_path,
-    ) {
-  size_t source_length;
-  char *source = fd_into_mem(dot_c_file, &src_len, dot_c_file_path);
-
-  TSParser *parser = ts_parser_new();
-  ts_parser_set_language(parser, tree_sitter_c());
-  TSTree *syntax_tree = ts_parser_parse_string(parser, NULL, source, (uint32_t)source_length);
-  TSNode root_node = ts_tree_root_node(syntax_tree);
-
-  uint32_t n_root_children = ts_node_child_count(root_node);
-  for (uint32_t i = 0; i < n_root_children; i++) {
-    TSNode root_child = ts_node_child(root_node, i);
-    const char *node_type = ts_node_type(root_child);
-    if (strcmp(node_type, "preproc_def") == 0) {
-      uint32_t node_start_byte = ts_node_start_byte(root_child);
-      uint32_t node_end_byte = ts_node_end_byte(root_child);
-      usize_t bytes_left = node_end_byte - node_start_byte + 1;
-      while (bytes_left != 0) {
-        usize_t bytes_written = write(dot_h_file, source + node_start_byte, bytes_left);
-        if (bytes_written == -1) {
-          fprintf(stderr, "Could not write to the file '%s': %s.", dot_h_file_path, sterror(errno));
-          exit(1);
-        }
-        bytes_left -= bytes_written;
-      }
-      while (1) {
-        usize_t bytes_written = write(dot_h_file, &'\n', 1);
-        if (bytes_written == -1) {
-          fprintf(stderr, "Could not write to the file '%s': %s.", dot_h_file_path, sterror(errno));
-          exit(1);
-        }
-        if (bytes_written == 1) break;
-      }
-    } else if (strcmp(type, "function_definition") == 0) {
-      TSNode type_node = ts_node_named_child(root_child, 0);
-      TSNode function_declarator_node = ts_node_named_child(root_child, 1);
-      uint32_t desired_text_start_byte = ts_node_start_byte(type_node);
-      uint32_t desired_text_end_byte = ts_node_end_byte(function_declarator_node);
-      usize_t bytes_left = desired_text_end_byte - desired_text_start_byte + 1;
-      while (bytes_left != 0) {
-        usize_t bytes_written = write(dot_h_file, source + desired_text_start_byte, bytes_left);
-        if (bytes_written == -1) {
-          fprintf(stderr, "Could not write to the file '%s': %s.", dot_h_file_path, sterror(errno));
-          exit(1);
-        }
-        bytes_left -= bytes_written;
-      }
-      bytes_left = 2;
-      while (bytes_left != 0) {
-        usize_t bytes_written = write(dot_h_file, ";\n", 1);
-        if (bytes_written == -1) {
-          fprintf(stderr, "Could not write to the file '%s': %s.", dot_h_file_path, sterror(errno));
-          exit(1);
-        }
-        if (bytes_written == -1) {
-          fprintf(stderr, "Could not write to the file '%s': %s.", dot_h_file_path, sterror(errno));
-          exit(1);
-        }
-        bytes_left -= bytes_written;
-      }
-    } else if (strcmp(type, "declaration") == 0) {
-
-    } else {
-      //TODO
-    }
+int handle_includes() {
+  char *memfile;
+  usize_t flen;
+  struct text_point err_point;
+  struct includes *includes = parse_includes("src/includes.txt", &memfile, &flen, &err_point);
+  if (includes == NULL) {
   }
-
-  ts_tree_delete(syntax_tree);
-  ts_parser_delete(parser);
-  munmap(source, src_len);
 }
 
 int main(int argc, char *argv[]) {
-  if (argc != 3) {
-    fprintf("Wrong number of arguments: expected two: the source directory path, and the output file path.");
-    exit(1);
-  }
-
-  int srcdir = open(argv[1], O_RDONLY | O_DIRECTORY);
-  if (srcdir == -1) {
-    perror("Could not open '%s'.", argv[1]);
-    exit(1);
-  }
-  int sinkdir = open(argv[2], O_PATH);
-  if (codesink == -1) {
-    perror("Could not open '%s'.", argv[2]);
-    exit(1);
-  }
-
-  DIR *srcdir_stream = fdopendir(srcdir);
-  if (!srcdir_stream) {
-    exit(1);
-  }
-  errno = 0;
-  while ((entry = readdir(srcdir_stream)) != NULL) {
-    size_t name_length = strlen(entry->d_name);
-    if (name_length < 2) continue;
-    if (strcmp(entry->d_name + name_length - 2, ".c") != 0) continue;
-    int dot_c_file = openat(srcdir, entry->d_name, O_RDONLY);
-    if (dot_c_file == -1) {
-      fprintf(stderr, "Could not read the file '%s/%s': %s.", argv[1], entry->d_name, strerror(errno));
-      exit(1);
-    }
-    char dot_h_file_name[PATH_MAX];
-    strcpy(dot_c_file_name, entry->d_name);
-    strcpy(dot_c_file_name + name_length - 2, ".h");
-    int dot_h_file = openat(sinkdir, dot_h_file_name, O_WRONLY | O_CREAT | O_TRUNC);
-    char new_dot_c_file_name[PATH_MAX];
-    strcpy(new_dot_c_file_name, entry->d_name);
-    strcpy(new_dot_c_file_name + name_length - 2, ".c");
-    int new_dot_c_file = openat(sinkdir, new_dot_c_file_name, O_WRONLY | O_CREAT | O_TRUNC);
-    handle_one_dot_c_file(dot_c_file, new_dot_c_file, dot_h_file);
-    close(dot_h_file);
-    close(dot_c_file);
-  }
-  if (errno != 0) {
-    fprintf(stderr, "Could not list some of the members of the '%s' directory: %s.", argv[1], strerror(errno));
-    exit(1);
-  }
-}
+  handle_includes();
