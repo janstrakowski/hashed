@@ -38,24 +38,6 @@ Prints:
 Another example could be a pipeline that downloads software from a couple of repos on the Internet,
 build them along with some self-written software, and puts it on a Raspberry Pi.
 The language could detect when the Pi gets connected, provide status information, etc.
-# Current State
-I'm building a build system for the project in C. In the src/ directory will be .c files (no .h),
-and they will be parsed and split into .c and .h.
-Every .c file will have the .h counterpart included but before that
-also a list of includes specified in src/includes.txt.
-After the spliting of the files, the build system will compile each .c, .h pair as a separate unit,
-and finally link them into the final executable.
-
-Now I have done a part of the build system that parser src/includes.txt and generates a file 
-build/src/includes.h that lists all the includes.
-In the .c files mentioned earlier, the includes will be actually `#include "includes.h"`:
-not the full-fleged list.
-The format of the src/includes.txt file is zero or more "[a-zA-Z0-9_-\.:/]+" or <[a-zA-Z0-9_-\.:/]+>
-entries (whitespace between the entries allowed).
-
-You can try it by compiling `builder.c`: you can for example use `gcc builder.c -o builder` command 
-(remember to be in the repository directory).
-Then you can run it (`./builder`), and there should be a file in build/src.
 # Donate
 If you would like to support me by donating some money, I have provided two options: [a bank transfer](https://janstrakowski.github.io/jansdonations/) or [BuyMeACoffie](https://buymeacoffee.com/janstrakowski).
 I appreciate your support.
