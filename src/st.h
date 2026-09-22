@@ -1,4 +1,44 @@
+#ifndef ST_H
+#define ST_H
+
+#include "text_point.h"
+
 #define ST_BROKEN 0x1
+
+enum st_expression_type {
+  ST_EXPR_PRIMITIVE,
+  ST_EXPR_NOMINAL_TABLE_APPLICATION,
+  // Binary Operators
+  ST_EXPR_TABLE_APPLICATION,
+  ST_EXPR_FUNCTION_APPLICATION,
+  ST_EXPR_PIPE,
+  ST_EXPR_MULTIPLICATION,
+  ST_EXPR_DIVISION,
+  ST_EXPR_MODULO,
+  ST_EXPR_ADDITION,
+  ST_EXPR_SUBTRACTION,
+  ST_EXPR_EQUALITY,
+  ST_EXPR_INEQUALITY,
+  ST_EXPR_GREATER_THAN,
+  ST_EXPR_LESS_THAN,
+  ST_EXPR_NONSTRICT_GREATER_THAN,
+  ST_EXPR_NONSTRICT_LESS_THAN,
+  ST_EXPR_CONJUNCTION,
+  ST_EXPR_DISJUNCTION,
+  // Unary Operators
+  ST_ARITHMETIC_NEGATION,
+  ST_LOGICAL_NEGATION,
+
+  ST_TABLE_CONSTRUCTOR,
+  ST_LET,
+  ST_IF,
+  ST_MATCHES,
+};
+
+struct st_expression {
+  enum st_expression_type type;
+  void *p;
+};
 
 enum st_primitive_type {
   ST_PRIMITIVE_INT,
@@ -63,36 +103,6 @@ struct st_parameter_reference {
   struct text_point end;
 };
 
-enum st_expression_type {
-  ST_EXPR_PRIMITIVE,
-  ST_EXPR_NOMINAL_TABLE_APPLICATION,
-  // Binary Operators
-  ST_EXPR_TABLE_APPLICATION,
-  ST_EXPR_FUNCTION_APPLICATION,
-  ST_EXPR_PIPE,
-  ST_EXPR_MULTIPLICATION,
-  ST_EXPR_DIVISION,
-  ST_EXPR_MODULO,
-  ST_EXPR_ADDITION,
-  ST_EXPR_SUBTRACTION,
-  ST_EXPR_EQUALITY,
-  ST_EXPR_INEQUALITY,
-  ST_EXPR_GREATER_THAN,
-  ST_EXPR_LESS_THAN,
-  ST_EXPR_NONSTRICT_GREATER_THAN,
-  ST_EXPR_NONSTRICT_LESS_THAN,
-  ST_EXPR_CONJUNCTION,
-  ST_EXPR_DISJUNCTION,
-  // Unary Operators
-  ST_ARITHMETIC_NEGATION,
-  ST_LOGICAL_NEGATION,
-
-  ST_TABLE_CONSTRUCTOR,
-  ST_LET,
-  ST_IF,
-  ST_MATCHES,
-};
-
 struct st_nominal_table_application {
   struct st_expression table;
   char *name;
@@ -102,10 +112,9 @@ struct st_nominal_table_application {
 struct st_binary_operator {
   struct st_expression lhs;
   struct st_expression rhs;
-}
+};
 
 struct st_unary_operator {
-  enum st_unary_operator_type type;
   struct st_expression operand;
 };
 
@@ -165,6 +174,11 @@ enum st_pattern_type {
   ST_PATTERN_TABLE,
 };
 
+struct st_pattern {
+  enum st_pattern_type type;
+  void *p;
+};
+
 struct st_pattern_name {
   const char *name;
   size_t name_len;
@@ -181,7 +195,7 @@ struct st_pattern_consecutive {
 };
 
 enum st_pattern_table_entry_type {
-  ST_PATTERN_TABLE_ENTRY_KEYONLY,
+  ST_PATTERN_TABLE_ENTRY_NOMINAL_KEYONLY,
   ST_PATTERN_TABLE_ENTRY_NOMINAL,
   ST_PATTERN_TABLE_ENTRY_KEYONLY,
   ST_PATTERN_TABLE_ENTRY_KEYVALUE,
@@ -222,11 +236,6 @@ struct st_pattern_table {
   size_t entry_n;
 };
 
-struct st_pattern {
-  enum st_patttern_type type;
-  void *p;
-};
-
 struct st_match_arm {
   struct st_pattern pattern;
   struct st_expression expression;
@@ -238,14 +247,11 @@ struct st_match {
   size_t arm_n;
 };
 
-struct st_expression {
-  enum st_expression_type type;
-  void *p;
-};
-
 struct st_source_unit {
   size_t flags;
   struct st_program_attribute_directive *program_attribute_directives;
   size_t program_attribute_directive_n;
   struct st_expression expression;
 };
+
+#endif

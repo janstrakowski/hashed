@@ -1,26 +1,21 @@
+#include "text_scanner.h"
+#include "utf8_decoder.h"
+
 #define TEXT_SCANNER_BROKEN_ENCODING 0x1
 #define TEXT_SCANNER_EOF 0x2
 #define TEXT_SCANNER_AFTER_CR 0x4
 #define TEXT_SCANNER_BEGINNING 0x8
 
-struct text_scanner {
-  const char text;
-  size_t text_len;
-  uint32_t codepoint;
-  size_t flags;
-  struct text_point place;
-};
-
-void text_scanner_init(struct text_scanner *scanner, const char text, size_t text_len) {
+void text_scanner_init(struct text_scanner *scanner, const char *text, size_t text_len) {
   scanner->text = text;
   scanner->text_len = text_len;
   scanner->flags = TEXT_SCANNER_BEGINNING;
-  scanner->place.byte = text_point_start();
+  scanner->place = text_point_start();
 }
 
 void text_scanner_next(struct text_scanner *scanner) {
   if (scanner->flags & TEXT_SCANNER_BROKEN_ENCODING) return;
-  char *utf8_decoder_byte = scanner->text + scanner->place.byte;
+  const char *utf8_decoder_byte = scanner->text + scanner->place.byte;
   uint32_t utf8_decoder_state = UTF8_ACCEPT;
   uint32_t utf8_decoder_codepoint;
   do {
@@ -47,7 +42,7 @@ void text_scanner_next(struct text_scanner *scanner) {
       utf8_decoder_codepoint == '\r' ||
       utf8_decoder_codepoint == 0x85 ||
       utf8_decoder_codepoint == 0x2028 ||
-      utf8_decoder_codepoint == 0x2029 ||
+      utf8_decoder_codepoint == 0x2029
      ) {
     if (utf8_decoder_codepoint == '\r') scanner->flags |= TEXT_SCANNER_AFTER_CR;
     scanner->place.line++;
