@@ -1,16 +1,12 @@
 #include "text_scanner.h"
 #include "utf8_decoder.h"
 
-#define TEXT_SCANNER_BROKEN_ENCODING 0x1
-#define TEXT_SCANNER_EOF 0x2
-#define TEXT_SCANNER_AFTER_CR 0x4
-#define TEXT_SCANNER_BEGINNING 0x8
-
 void text_scanner_init(struct text_scanner *scanner, const char *text, size_t text_len) {
   scanner->text = text;
   scanner->text_len = text_len;
-  scanner->flags = TEXT_SCANNER_BEGINNING;
+  scanner->flags = 0;
   scanner->place = text_point_start();
+  text_scanner_next(scanner);
 }
 
 void text_scanner_next(struct text_scanner *scanner) {
@@ -18,15 +14,22 @@ void text_scanner_next(struct text_scanner *scanner) {
   const char *utf8_decoder_byte = scanner->text + scanner->place.byte;
   uint32_t utf8_decoder_state = UTF8_ACCEPT;
   uint32_t utf8_decoder_codepoint;
+  if (utf8_decoder_byte >= scanner->text + scanner->text_len) {
+    scanner->flags |= TEXT_SCANNER_EOF;
+    return;
+  }
+  scanner->last_place = scanner->place;
   do {
-    if (utf8_decoder_byte >= scanner->text + scanner->text_len) {
-      scanner->flags |= TEXT_SCANNER_EOF;
-      return;
-    }
     scanner->place.byte++;
     utf8_decode(&utf8_decoder_state, &utf8_decoder_codepoint, *utf8_decoder_byte);
-  } while (utf8_decoder_state > UTF8_ACCEPT);
-  if (utf8_decoder_state == UTF8_REJECT) {
+  } while (
+    utf8_decoder_state > UTF8_ACCEPT &&
+    utf8_decoder_byte < scanner->text + scanner->text_len
+    );
+  if (
+    utf8_decoder_state == UTF8_REJECT ||
+    utf8_decoder_byte >= scanner->text + scanner->text_len
+    ) {
     scanner->flags |= TEXT_SCANNER_BROKEN_ENCODING;
     return;
   }
@@ -49,4 +52,8 @@ void text_scanner_next(struct text_scanner *scanner) {
     scanner->place.column = 0;
   }
   scanner->place.column++;
+}
+
+enum codepoint_class text_scanner_codepoint_class(struct text_scanner *scanner) {
+  if (scanner->flags & TEXT_SCANNER_EOF) return CODEPOINT_CLASS_
 }

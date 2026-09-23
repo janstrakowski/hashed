@@ -11,4 +11,6 @@ struct text_point {
 
 struct text_point text_point_start();
 
+struct text_point text_point_
+
 #endif
