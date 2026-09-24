@@ -1,5 +1,0 @@
-#include "io.c"
-#include "parser.c"
-#include "text_point.c"
-#include "text_scanner.c"
-#include "hashed_cli.c"
