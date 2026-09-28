@@ -1,6 +1,9 @@
 use unicode_ident::{is_xid_continue, is_xid_start};
 
-#[derive(Debug, Copy, Clone)]
+pub mod class_group;
+pub mod class_scanner;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum CodepointClass {
   Whitespace,
   DecimalDigit,
