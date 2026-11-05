@@ -1,10 +1,10 @@
-This programming language project has no implementation at this point.
+**WORK IN PROGRESS**
 
-The syntax shown is just an example of how it might look in the future, not the final version.
+The project has not entered into the phase of implementation yet.
 
 ---
 
-*Hashed* is a general-purpose compiled statically, and strongly, typed programming language that builds comfortable layers of abstraction ground-up from assembly.
+*Hashed* is a general-purpose compiled statica
 
 ## "Hello World" layers of abstraction
 ### Assembly
