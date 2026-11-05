@@ -1,11 +1,12 @@
-**Disclaimer**  
-The project is still in its early stage; nothing, as yet, has been implemented.
+This programming language project has no implementation at this point.
 
 ---
 
-# Status
+*Hashed* is a project of a general-purpose compiled statically, and strongly, typed programming language that builds comfortable layers of abstraction ground-up from assembly.
 
-The design phase is nearly wrapped up. There is currently no compiler or other implementation to speak of. Architectural decisions made so far are provisional and will almost certainly shift once implementation begins.
+```
+# You can program in plain Assembly
+
 
 # Vision
 
