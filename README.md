@@ -1,13 +1,40 @@
 This programming language project has no implementation at this point.
 
+The syntax shown is just an example of how it might look in the future, not the final version.
+
 ---
 
-*Hashed* is a project of a general-purpose compiled statically, and strongly, typed programming language that builds comfortable layers of abstraction ground-up from assembly.
+*Hashed* is a general-purpose compiled statically, and strongly, typed programming language that builds comfortable layers of abstraction ground-up from assembly.
 
+## "Hello World" layers of abstraction
+### Assembly
 ```
-# You can program in plain Assembly
+# "Hello World" in assembly for x86_64
+# The assembly program is from https://dev.to/sfundomhlungu/how-to-say-hello-world-in-x86-assembly-2bpm.
+elf64 executable = link(object);
+let object = elf64 object {
+  section msg = "Hello, World!\n";
+  section text {
+    global symbol start {
+      movl 4 eax;
+      movl 1 ebx;
+      movl msg ecx;
+      movl length(msg) edx;
+      int hex 80;
 
-
+      movl 1 eax;
+      xorl ebx ebx;
+      int hex 80;
+    }
+  }
+}
+```
+### Functions
+}
+elf64 executable = link(object);
+let object = elf64 object {
+  entrypoint procedure()
+}
 # Vision
 
 ## Philosophy
