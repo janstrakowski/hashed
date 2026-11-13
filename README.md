@@ -14,4 +14,4 @@ The specification is under construction but you can see it here: [LANGUAGE.md](L
 ## License
 This project is freely licensed under the [MIT License](LICENSE.txt).
 ## Donate
-If you would like to donate the project, [click here]().
+If you would like to donate the project, [click here](https://jan_aleksander_strakowski.codeberg.page/hashed/).
