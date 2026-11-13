@@ -10,7 +10,7 @@ Currently the language specification is being written, and when it is finished t
 ## Examples
 (The examples will come once the specification is finished.)
 ## Specification
-The specification is under construction but you can see it here: [LANGUAGE.md].
+The specification is under construction but you can see it here: [LANGUAGE.md](LANGUAGE.md).
 ## License
 This project is freely licensed under the [MIT License](LICENSE.txt).
 ## Donate
