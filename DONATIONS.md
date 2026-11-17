@@ -31,6 +31,7 @@ Holder name: Jan Aleksander Strąkowski
 IBAN: BE30 9058 8947 1011
 SWIFT/BIC: TRWIBEB1XXX
 Bank name & address: Wise, Rue du Trône 100, 3rd floor, Brussels, 1050, Belgium
+```
 
 ### Card / Apple Pay / Google Pay
 Use ***[Buy Me a Coffee](https://buymeacoffee.com/janstrakowski)***. (5% cut)
