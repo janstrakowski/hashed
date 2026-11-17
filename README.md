@@ -1,7 +1,7 @@
 **Work in progress**
 
 The first release is still in development.
-Currently the language specification is being written, and when it is finished the implementation will start.
+The language specification is currently being written, and when it is finished the implementation will start.
 
 ---
 
@@ -14,4 +14,4 @@ The specification is under construction but you can see it here: [LANGUAGE.md](L
 ## License
 This project is freely licensed under the [MIT License](LICENSE.txt).
 ## Donate
-If you would like to support the developer of this project, [click here](https://jan_aleksander_strakowski.codeberg.page/hashed/donate/).
+See [DONATIONS.md](DONATIONS.md).
