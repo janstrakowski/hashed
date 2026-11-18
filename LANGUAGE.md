@@ -1,45 +1,52 @@
-# *Hashed*: Informal Specification
+# *Hashed* Programming Language Specification
 ## Grammar
-### Case-Insensitivity
-Identifiers and keywords are **case-insensitive**. Two identifiers or keywords `X` and `Y` are equivalent (equal) if and only if `toNFKC_Casefold(NFD(X))` is equal to `toNFKC_Casefold(NFD(Y))`.
-### Comments
-Comments start with `#`, and end with the end of the line or with an unescaped `#`. `#` is escaped with `\#`.
-### Identifiers
-An identifier starts with a Unicode character with the XID_Start binary property, followed by zero or more characters with the XID_Continue property. All characters must either belong to the same script or be one of the following mixes of scripts:
- - *Latin*, *Han*, *Hiragana*, *Katakana*;
- - *Latin*, *Han*, *Bopomofo*;
- - *Latin*, *Han*, *Hangul*.
-### Integers
-There are 4 supported notations for an integer:
-  #### *Binary Notation*
-  `binary` or `bin` keyword, followed by `[01]+`.
-  ```
-  binary 01110
-  bin 01110
-  ```
-  #### *Octal Notation*
-  `octal` or `oct` keyword, followed by `[0-7]+`.
-  ```
-  octal 655
-  oct 655
-  ```
-  #### *Decimal Notation*
-  `[0-9]+`.
-  ```
-  1234
-  ```
-  #### *Hexadecimal Notation*
-  `hexadecimal` or `hex` keyword, followed by `[a-fA-F0-9]+`.
-  ```
-  hexadecimal 1FF
-  hex 1FF
-  ```
-### Floating-Point Numbers
-A floating-point number (a.k.a. *a float*) can be expressed in two variants: a base-10 floating point number or a base-2 floating point number, noted with **hexadecimal digits**.
-#### Base-10
-A *base-10 floating-point number* starts with `[0-9]+\.[0-9]+` (no space is allowed in between), and can be optionally followed by `exp` keyword, followed by *an exponent* `[-]?[0-9]+`. Numbers with an *exponent* are meant to be interpreted as the fraction part (`[0-9]+\.[0-9]+`) multiplied by 10 to the power of the exponent.
+### Case-Insesitivity
+The language is **case-insensitive**, or more precisely, *identifiers* and *keywords* are.
+
+A comparison of *keywords* and *identifiers* should produce effectively the same result as applying to them (the Unicode operation) `toNFKC_Casefold`, and then comparing the resulting values verbatim.
+### *Whitespace*
+*Whitespace* is a sequence of one or more Unicode characters with `White_Space` (Unicode) property.
+
+Unless said otherwise, *whitespace* can reside between any two adjacent grammar constructs (e.g. `1+2` is as much correct as `1 + 2`). *Keywords* and *identifiers* are supposed to contain no *whitespace*. E.g. while `abc` may be an *identifier* or a *keyword*, `ab c` may not.
+### *Identifiers*
+*Identifiers* constist of a leading Unicode character that has the `IDX_Start` *binary-property*, followed by zero or more Unicode characters with `IDX_Continue` *binary-property*.
+
+Due to possible attacks exploiting two distinct Unicode codepoints looking similar or the same (e.g. 'a' and 'а'), *identifiers* must comply with the following rules. *Identifiers* must either have all their characters belong to the same (Unicode) *script* or consist of one of the following combinations of *scripts*:
+ - Latin + Han + Hiragana + Katakana
+ - Latin + Han + Bopomofo
+ - Latin + Han + Hangul
+
+### *Integers*
+#### Decimal *Integers*
+*Integers* can be expressed as base-10 numbers using classic `0123456789` digits. The integer is simply a sequence of one or more decimal (ASCII) digits. No *whitespace* is allowed in such a sequence.
+##### Examples
 ```
-14.5
-2.99792458E8
-2.99792458e8
+0
+10
+999
+```
+#### Binary *Integers*
+*Integers* can also be expressed as base-2 numbers with `01` (ASCII) digits. Then the *integer* starts with a `binary` prefix keyword, followed by a sequnce of one or more `0` or `1` characters. No *whitespace* is allowed in the sequence.
+##### Examples
+```
+binary 0
+binary 1
+binary 110011
+```
+#### Octal *Integers*
+*Integers* can be expressed as base-8 numbers with `01234567` (ASCII) digits. An octal *integer* starts with an `octal` prefix keyword, followed by a sequence of one or more `0`-`7` (ASCII) digits. No *whitespace* is allowed in the sequence.
+##### Examples
+```
+octal 0
+octal 7
+octal 17
+```
+#### Hexadecimal *Integers*
+*Integers* can be expressed as base-16 numbers with `0123456789` digits and the letters `abcdef` or `ABCDEF` (`a`=10,`b`=11,`c`=12,`d`=13,`e`=14,`f`=15). An hexadecimal *integer* starts with a `hexadecimal` or `hx` prefix keyword, followed by a sequence of one or more `0`-`9`, `aAbBcCdDeEfF` characters. No *whitespace* is allowed in the sequence.
+##### Examples
+```
+hexadecimal 0
+hx 1
+hx 1f
+hexadecimal 1F
 ```
