@@ -1,17 +1,18 @@
 **Work in progress**
 
-The first release is still in development.
-The language specification is currently being written, and when it is finished the implementation will start.
+This project is in its early development.
+
+I'm writing the language specification, and after it's done, I'm going to start the implementation.
 
 ---
 
 # Hashed
 *Hashed* is a compiled, statically and strongly typed general-purpose programming language. It comes with manually managed memory, control flow based on success and failure instead of booleans (see Verse by Epic), metaprogramming based on compile-time code execution (see Zig), a file hierachy based build system, and more.
 ## Examples
-(The examples will come once the specification is finished.)
+(The examples will show up once the specification is finished.)
 ## Specification
-The specification is under construction but you can see it here: [LANGUAGE.md](LANGUAGE.md).
+It's not finished yet; but you can see it here [LANGUAGE.md](LANGUAGE.md).
 ## License
-This project is freely licensed under the [MIT License](LICENSE.txt).
+[MIT](LICENSE.txt).
 ## Donate
 See [DONATIONS.md](DONATIONS.md).
