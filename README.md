@@ -7,7 +7,7 @@ I'm writing the language specification, and after it's done, I'm going to start 
 ---
 
 # Hashed
-*Hashed* is a compiled, statically and strongly typed general-purpose programming language. It comes with manually managed memory, control flow based on success and failure instead of booleans (see Verse by Epic), metaprogramming based on compile-time code execution (see Zig), a file hierachy based build system, and more.
+*Hashed* is a compiled statically typed systems programming language that prioritises simplicity over convenient abstractions. It has manual memory management (with or without allocators); supports multiple-inheritance OOP with an option to override how the object is stored in memory; and comes with metaprogramming based on *Hashed* code executed at compile time (like Zig language).
 ## Examples
 (The examples will show up once the specification is finished.)
 ## Specification
