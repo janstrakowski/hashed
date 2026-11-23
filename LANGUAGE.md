@@ -1,5 +1,14 @@
 # *Hashed* Programming Language Specification
 ## Grammar
+```ebnf
+file := { file object };
+file object := value declaration;
+value declaration := variability specifier, name specifier, ':', type specifier, [ "=", initializer ];
+variability specifier := "var" | "const";
+name specifier := identifier;
+identifier := ( ? Unicode XID_Start ? | "_" ), { ? Unicode XID_Continue ? | "_" };
+type specifier :=
+```
 ### Case-Insensitivity
 The language is **case-insensitive**, or more precisely, *identifiers* and *keywords* are.
 
