@@ -7,7 +7,13 @@ value declaration := variability specifier, name specifier, ':', type specifier,
 variability specifier := "var" | "const";
 name specifier := identifier;
 identifier := ( ? Unicode XID_Start ? | "_" ), { ? Unicode XID_Continue ? | "_" };
-type specifier :=
+type specifier := type name reference | sum type specifier | product type specifier | generated memory type specifier;
+type name reference := identifier;
+sum type specifier := type specifier { "+", type specifier }, [ "+" ];
+product type specifier := type specifier { "*", type specifier }, [ "*" ];
+generated memory type specifier := "genmem", type specifier;
+initializer := expression;
+expression := value name reference | procedure call | procedure definition | expression sequence | product type construction | type disambiguation | status to logical conversion | failure emission | control flow branching expression | logical operation | arithmetic operation;
 ```
 ### Case-Insensitivity
 The language is **case-insensitive**, or more precisely, *identifiers* and *keywords* are.
