@@ -2,5 +2,11 @@
 ## Grammar
 ```
 ┬<value declaration>┬
+├───────────────────┤
 └────────◄──────────┘
+```
+### *value declaration*
+```
+┬"const"┬<identifier>┬──────────┬────────────────┬";"─
+└─"var"─┘            └":"─<type>┴"="─<expression>┘
 ```
