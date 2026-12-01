@@ -12,11 +12,11 @@
 ```
 ### *identifier*
 ```
-┬<ID_Start>┬<ID_Continue>┬
+┬<XID_Start>┬<XID_Continue>┬
 └───"_"────┼─────"_"─────┤
            └──────◄──────┘
 ```
-#### *ID_Start*
+#### *XID_Start*
 A Unicode codepoint with `XID_Start` *binary property*.
-#### *ID_Continue*
+#### *XID_Continue*
 A Unicode codepoint with `XID_Continue` *binary property*.
