@@ -13,8 +13,8 @@
 ### *identifier*
 ```
 ┬<XID_Start>┬<XID_Continue>┬
-└───"_"────┼─────"_"─────┤
-           └──────◄──────┘
+└───"_"─────┼─────"_"──────┤
+            └──────◄───────┘
 ```
 #### *XID_Start*
 A Unicode codepoint with `XID_Start` *binary property*.
