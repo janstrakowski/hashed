@@ -1,7 +1,6 @@
 # *Hashed* Programming Language Specification
 ## Grammar
 ```
-┏━━━━━━━┓
-┃ START ┃━━
-┗━━━━━━━┛
+┬<value declaration>┬
+└────────◄──────────┘
 ```
