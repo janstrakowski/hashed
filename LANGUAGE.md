@@ -43,32 +43,34 @@ A Unicode codepoint with `XID_Continue` *binary property*.
 │                                              ├┬"0"┬┤                                  │
 │                                              │└"1"┘│                                  │
 │                                              └──◄──┘                                  │
-├───────────────────────────────┬┬<dec>┬"."┬<dec>┬────────────┬─────────────────────────┤
-│                               │└──◄──┘   └──◄──┴┬"e"┬┬─────┬┤                         │
-│                               │                 └"E"┘├<dec>┤│                         │
-│                               │                      └──◄──┘│                         │
-│                               └┬<hex>┬"."┬<hex>┬"p"┬─────┬──┘                         │
+├───────────────────────────────┬┬<dec>┬"."┬<dec>┬───────────┬──────────────────────────┤
+│                               │└──◄──┘   └──◄──┴─"e"┬─────┬┤                          │
+│                               │                     ├<dec>┤│                          │
+│                               │                     └──◄──┘│                          │
+│                               └┬<hex>┬"."┬<hex>┬"p"┬─────┬─┘                          │
 │                                └──◄──┘   └──◄──┘   ├<hex>┤                            │
 │                                                    └──◄──┘                            │
-├────────────────────────────────'"'┬─────────────────┬'"'──────────────────────────────┤
-│                                   ├─────<char>──────┤                                 │
-│                                   ├"\"┬─────"n"─────┤                                 │
-│                                   │   ├─────"r"─────┤                                 │
-│                                   │   ├─────"t"─────┤                                 │
-│                                   │   ├─────"\"─────┤                                 │
-│                                   │   ├─────'"'─────┤                                 │
-│                                   │   ├─────"'"─────┤                                 │
-│                                   │   ├─────"0"─────┤                                 │
-│                                   │   ├─────"a"─────┤                                 │
-│                                   │   ├─────"b"─────┤                                 │
-│                                   │   ├─────"f"─────┤                                 │
-│                                   │   ├─────"v"─────┤                                 │
-│                                   │   ├─────"?"─────┤                                 │
-│                                   │   ├─────"e"─────┤                                 │
-│                                   │   └"{"┬<hex>┬"}"┤                                 │
-│                                   │       ├─────┤   │                                 │
-│                                   │       └──◄──┘   │                                 │
-│                                   └────────◄────────┘                                 │
+├────────────────────────────────'"'┬─────────────────────┬'"'──────────────────────────┤
+│                                   ├─────<char>──────────┤                             │
+│                                   ├"\"┬─────"n"─────────┤                             │
+│                                   │   ├─────"r"─────────┤                             │
+│                                   │   ├─────"t"─────────┤                             │
+│                                   │   ├─────"\"─────────┤                             │
+│                                   │   ├─────'"'─────────┤                             │
+│                                   │   ├─────"$"─────────┤                             │
+│                                   │   ├─────"'"─────────┤                             │
+│                                   │   ├─────"0"─────────┤                             │
+│                                   │   ├─────"a"─────────┤                             │
+│                                   │   ├─────"b"─────────┤                             │
+│                                   │   ├─────"f"─────────┤                             │
+│                                   │   ├─────"v"─────────┤                             │
+│                                   │   ├─────"?"─────────┤                             │
+│                                   │   ├─────"e"─────────┤                             │
+│                                   │   └"{"┬<hex>┬"}"────┤                             │
+│                                   │       ├─────┤       │                             │
+│                                   │       └──◄──┘       │                             │
+│                                   ├"${"─<expression>─"}"┤                             │
+│                                   └──────────◄──────────┘                             │
 ├──────────────────────"{"┬────────────────┬<expression>┬────┬"}"───────────────────────┤
 │                         ├<identifier>─"="┘            └","┬┘                          │
 │                         └────────────────◄────────────────┘                           │
@@ -126,3 +128,9 @@ A Unicode codepoint in `0`-`9` (*digit zero*, `U+0030` to *digit nine*, `U+0039`
 A Unicode codepoint in `0`-`9` (*digit zero*, `U+0030` to *digit nine*, `U+0039`) range.
 #### *oct*
 A Unicode codepoint in `0`-`7` (*digit zero*, `U+0030` to *digit seven*, `U+0037`) range.
+### Extra Information
+In between any two adjacent constructs except inside integer literals (`0000`, `0xAAAA`, `0o7777`, `0b1111`), floating-point literals (`0.0`, `0.0e0`, `A.Ap`, `A.ApA`), and inside strings ("aaa") except inside string interpolation ("${1 + 2}"), there may occur any number of *whitespaces* or *comments*.
+
+*A whitespace* is any Unicode codepoint with `White_Space` *binary property*.
+
+*A comment* is a sequence of codepoints surrounded by a pair of `/*` (*a solidus*, `U+002F` and *an asterisk*, `U+002A`) and `*/` (*an asterisk*, `U+002A` and *a solidus*, `U+002F`) where the last character in the codepoint sequence is not `*` (*an asterisk*, `U+002A`) or prefixed with `//` (two *soliduses*, `U+002F`) and ending with the end of the line.
