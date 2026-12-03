@@ -3,6 +3,9 @@
 ```
 ┬"const"┬<identifier>┬──────────┬────────────────┬";"┬
 ├─"var"─┘            └":"─<type>┴"="─<expression>┘   │
+├"build"─"{"┬────────────────┬"}"────────────────────┤
+│           ├<expression>─";"┤                       │
+│           └───────◄────────┘                       │
 ├────────────────────────────────────────────────────┤
 └─────────────────────────◄──────────────────────────┘
 ```
@@ -134,3 +137,4 @@ In between any two adjacent constructs except inside integer literals (`0000`, `
 *A whitespace* is any Unicode codepoint with `White_Space` *binary property*.
 
 *A comment* is a sequence of codepoints surrounded by a pair of `/*` (*a solidus*, `U+002F` and *an asterisk*, `U+002A`) and `*/` (*an asterisk*, `U+002A` and *a solidus*, `U+002F`) where the last character in the codepoint sequence is not `*` (*an asterisk*, `U+002A`) or prefixed with `//` (two *soliduses*, `U+002F`) and ending with the end of the line.
+## 
