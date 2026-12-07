@@ -1,6 +1,6 @@
 # *Hashed* Programming Language Specification
 ## Syntax
-### *Identifier*
+*Identifier*:
 ```
 ┬<XID_Start>┬<XID_Continue>┬
 └───"_"─────┼──────────────┤
@@ -8,53 +8,19 @@
 ```
 
 A *constant name*, a *value reference* and a *field name* are *identifiers*.
-#### *XID_Start*
+*XID_Start*:
 A Unicode codepoint with `XID_Start` *binary property*.
-#### *XID_Continue*
+*XID_Continue*:
 A Unicode codepoint with `XID_Continue` *binary property*.
-### *Non-Special Char*
+*Non-Special Char*:
 Any Unicode codepoint except the surrogate range (`U+D800`-`U+DFFF`), `"` (`U+0022`), `\` (`U+005C`), and `$` (`U+0024`).
-### *Hex*
+*Hex*:
 A Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges.
-### *Dec*
+*Dec*:
 A Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) range.
-### *Oct*
+*Oct*:
 A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
-### *Type Constructor*
-```
-─"{"┬───┬───────────────┬──────────┬"="─<expression>┬────┬"}"─
-    ├"."┴<constant name>┴":"─<type>┘                └";"┬┘
-    └──────────────────────────◄────────────────────────┘
-```
-### *Reference Type*
-```
-─"&"─<type>─
-```
-### *Optional Type*
-```
-─"?"─<type>─
-```
-### *Procedure Type*
-```
-─<type>─"->"─<type>─
-```
-### *Product Type*
-```
-─<type>─"*"─<type>─
-```
-### *Substituted Type*
-```
-─"!"─<expression>─
-```
-### *Type*
-```
-┬<value reference>─┬
-├──<pointer type>──┤
-├─<optional type>──┤
-├─<procedure type>─┤
-└<substituted type>┘
-```
-### *Integer*
+*Integer*:
 ```
 ┬───┬<dec>┬────┬
 │   └──◄──┘    │
@@ -69,7 +35,7 @@ A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
          ├"1"┤
          └─◄─┘
 ```
-### *Float*
+*Float*:
 ```
 ┬┬<dec>┬"."┬<dec>┬───────────┬
 │└──◄──┘   └──◄──┴─"e"┬─────┬┤
@@ -79,7 +45,7 @@ A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
  └──◄──┘   └──◄──┘   ├<hex>┤
                      └──◄──┘
 ```
-### *String*
+*String*:
 ```
 ─'"'┬────────────────────────┬'"'─
     ├───<non-special char>───┤
@@ -104,69 +70,91 @@ A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
     │   └"{"─<expression>─"}"┤
     └───────────◄────────────┘
 ```
-### *Named Set*
+*Precomputed*:
 ```
-─"{"┬────────────────┬<expression>┬────┬"}"─
-    ├<field name>─"="┘            └","┬┘
-    └────────────────◄────────────────┘
+─"["─<expression>─"]"─
 ```
-### *Block*
-```
-─"{"┬<expression>─";"┬"}"─
-    ├────────────────┤
-    └───────◄────────┘
-```
-### *Type-As-Value*
-```
-─"<<"─<type>─">>"─
-```
-### *Cast*
+*Cast*:
 ```
 ─"("─<type>─")"─<expression>─
 ```
-### *Dereference*
-```
-─"*"─<expression>─
-```
-### *Dereferential Assigment*
-```
-─"*"─<expression>─"="─<expression>─
-```
-### *Reference*
+*Reference*:
 ```
 ─"&"─<expression>─
 ```
-### *Call*
+*Reference Mutation*:
+```
+─<expression>─"&"─"="─
+```
+*Dereference*:
+```
+─"*"─<expression>─
+```
+*Dereference Mutation*:
+```
+─<expression>─"*"─"="─
+```
+*Option Mutation*:
+```
+─<expression>─"?"─"="─
+```
+*Procedure*:
+```
+─<expression>─"->"─<expression>─
+```
+*Procedure Mutation*:
+```
+─<expression>─"->"─<expression>─
+```
+*Block*:
+```
+─"{"┬<expression>┬────┬"}"─
+    │            └";"┬┘
+    └───────◄────────┘
+```
+*Product*:
+```
+─<expression>─"*"─<expression>─
+```
+*Sum*:
+```
+─<expression>─"*"─<expression>─
+```
+*Reference*:
+```
+─"&"─<expression>─
+```
+*Call*:
 ```
 ─<expression>─<named set>─
 ```
-### *Dot Call*
+*Dot Call*:
 ```
 ─<expression>─"."─<expression>─<named set>─
 ```
-### *Dot Access*
+*Dot Access*:
 ```
 ─<expression>─"."─<expression>─
 ```
-### *Keyed Access*
+*Keyed Access*:
 ```
 ─<expression>─"["─<expression>─"]"
 ```
-### *Keyed Assigment*
+*Keyed Assigment*:
 ```
 ─<expression>─"["─<expression>─"]"─"="─<expression>─
 ```
-### *Value Assigment*
+*Value Assigment*:
 ```
 ─<value reference>─"="─<expression>─
 ```
-### *If*
+*If*:
 ```
 ┬"if"┬"("─<expression>─")"┬<block>┬──────────────┬
 │    └──────<block>───────┘       └"else"┬<block>┘
 └───────────────────◄────────────────────┘
 ```
-### *expression*
+*expression*:
 ```
 ┬─────────────────────────────────────<identifier>──────────────────────────────────────┬
 ├───────────────────────────────────"!"─<expression>────────────────────────────────────┤
