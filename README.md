@@ -18,5 +18,7 @@ In *Hashed* types are sets of named constants. The compiler and the compile-time
 It's not finished yet; but you can see it here [LANGUAGE.md](LANGUAGE.md).
 ## License
 [MIT](LICENSE.txt).
+## Note About Name
+The name *Hashed* may not be final. If a better name is found or proposed, it will probably replace the original.
 ## Donate
 See [DONATIONS.md](DONATIONS.md).
