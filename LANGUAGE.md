@@ -2,11 +2,6 @@
 ## About
 *Hashed* is a general-purpose compiled programming language with extremally unified WORD and metaprogramming model based on compile time code execution that can be closely integrated with the run time code.
 
-## Compute Model
-The compute model revolves around the concepts of an expression and a type. Every expression has its associated type.
-
-A type is a custom compile-time value that represents a set of *type attributes*: objects with a string name, a reified type, and a value. Both the type and the value can be queried by a name string or by a lexographical ordinal. The operators in the language rely on specific *type attributes*: for example the call operator relies on *call{...}*.
-
 *Identifier*:
 ```
 ┬<XID_Start>┬<XID_Continue>┬
@@ -89,31 +84,26 @@ A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
 ```
 ─"["─<expression>─"]"─
 ```
-The *expression* is run at compile time, and the resulting value replaces the construct in the code.
 
 *Cast*:
 ```
 ─"("─<expression>─")"─<expression>─
 ```
-Marks an *expression* to be of a specific type. The type is resolved at compile time by the *exepression* in parentheses.
 
 *Assigment*:
 ```
 ─<expression>─"="─<expression>─
 ```
-Calls `assign(lhs, rhs)` from the lhs type. By default it sets the lhs to the value of rhs. Lhs is often a variable or a dereferenced value.
 
 *Reference*:
 ```
 ─"&"─<expression>─
 ```
-Calls `ref(x)` from the type of the *expression* resulting value. By default it creates a pointer to the first byte in the memory of the value resulting from the *expression*.
 
 *Dereference*:
 ```
 ─"*"─<expression>─
 ```
-Calls `deref(x)`
 
 *Dereference Assigment*:
 ```
