@@ -1,5 +1,12 @@
 # *Hashed* Programming Language Specification
-## Syntax
+## About
+*Hashed* is a general-purpose compiled programming language with extremally unified WORD and metaprogramming model based on compile time code execution that can be closely integrated with the run time code.
+
+## Compute Model
+The compute model revolves around the concepts of an expression and a type. Every expression has its associated type.
+
+A type is a custom compile-time value that represents a set of *type attributes*: objects with a string name, a reified type, and a value. Both the type and the value can be queried by a name string or by a lexographical ordinal. The operators in the language rely on specific *type attributes*: for example the call operator relies on *call{...}*.
+
 *Identifier*:
 ```
 ┬<XID_Start>┬<XID_Continue>┬
@@ -82,35 +89,45 @@ A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
 ```
 ─"["─<expression>─"]"─
 ```
+The *expression* is run at compile time, and the resulting value replaces the construct in the code.
 
 *Cast*:
 ```
-─"("─<type>─")"─<expression>─
+─"("─<expression>─")"─<expression>─
 ```
+Marks an *expression* to be of a specific type. The type is resolved at compile time by the *exepression* in parentheses.
+
+*Assigment*:
+```
+─<expression>─"="─<expression>─
+```
+Calls `assign(lhs, rhs)` from the lhs type. By default it sets the lhs to the value of rhs. Lhs is often a variable or a dereferenced value.
 
 *Reference*:
 ```
 ─"&"─<expression>─
 ```
-
-*Reference Mutation*:
-```
-─<expression>─"&"─"="─
-```
+Calls `ref(x)` from the type of the *expression* resulting value. By default it creates a pointer to the first byte in the memory of the value resulting from the *expression*.
 
 *Dereference*:
 ```
 ─"*"─<expression>─
 ```
+Calls `deref(x)`
 
-*Dereference Mutation*:
+*Dereference Assigment*:
 ```
-─<expression>─"*"─"="─
+─"="─"*"─
 ```
 
-*Option Mutation*:
+*Option*:
 ```
-─<expression>─"?"─"="─
+─"?"─<expression>─
+```
+
+*Option Assignment*:
+```
+─"="─"?"─
 ```
 
 *Procedure*:
@@ -118,9 +135,9 @@ A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
 ─<expression>─"->"─<expression>─
 ```
 
-*Procedure Mutation*:
+*Procedure Assignment*:
 ```
-─<expression>─"->"─<expression>─
+─<expression>─"="─"->"─<expression>─
 ```
 
 *Block*:
@@ -130,49 +147,77 @@ A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
     └───────◄────────┘
 ```
 
-*Product*:
+*Block Mutation*:
 ```
-─<expression>─"*"─<expression>─
+─<expression>─"="─"{"┬<expression>┬────┬"}"─
+                     │            └";"┬┘
+                     └───────◄────────┘
+```
+
+*Product*/*Division*/*Remainder*/*Sum*/*Difference*/*Application*/*Dot Application*/*If*/*Loop*/*Break*/*Declaration*:
+```
+─<expression>┬"*"┬<expression>─
+             ├"/"┤
+             ├"%"┤
+             ├"+"┤
+             ├"-"┤
+```
+
+*Product Mutation*:
+```
+─<expression>─"="─"*"─<expression>─
+```
+
+*Division*:
+```
+─<expression>─"/"─<expression>─
+```
+
+*Division Mutation*:
+```
+─<expression>─"="─"/"─<expression>─
+```
+
+*Remainder*:
+```
+─<expression>─"%"─<expression>─
+```
+
+*Remainder Assignment*:
+```
+─<expression>─"="─"%"─<expression>─
 ```
 
 *Sum*:
 ```
-─<expression>─"*"─<expression>─
+─<expression>─"+"─<expression>─
 ```
 
-*Reference*:
+*Sum Mutation*:
 ```
-─"&"─<expression>─
-```
-
-*Call*:
-```
-─<expression>─<named set>─
+─<expression>─"="─"+"─<expression>─
 ```
 
-*Dot Call*:
+*Difference*:
 ```
-─<expression>─"."─<expression>─<named set>─
-```
-
-*Dot Access*:
-```
-─<expression>─"."─<expression>─
+─<expression>─"-"─<expression>─
 ```
 
-*Keyed Access*:
+*Application*:
 ```
-─<expression>─"["─<expression>─"]"
-```
-
-*Keyed Assigment*:
-```
-─<expression>─"["─<expression>─"]"─"="─<expression>─
+─<expression>─<block>─
 ```
 
-*Value Assigment*:
+*Dot Application*:
 ```
-─<value reference>─"="─<expression>─
+─<expression>─"."─<expression>┬───────┬
+                              └<block>┘
+```
+
+*Dot Application Assignment*:
+```
+─<expression>─"="─"."─<expression>┬───────┬
+                                  └<block>┘
 ```
 
 *If*:
@@ -182,38 +227,23 @@ A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
 └───────────────────◄────────────────────┘
 ```
 
-*expression*:
+*Loop*:
 ```
-┬─────────────────────────────────────<identifier>──────────────────────────────────────┬
-├───────────────────────────────────"!"─<expression>────────────────────────────────────┤
-├────────────────────────────────"("─<expression>─")"───────────────────────────────────┤
-├────────────────────────────"loop"─"{"┬<expression>─";"┬"}"────────────────────────────┤
-│                                      ├────────────────┤                               │
-│                                      └───────◄────────┘                               │
-├───────────────────────────"break"┬──────┬────┬────────────┬───────────────────────────┤
-│                                  ├"loop"┼"^"┬┼<expression>┘                           │
-│                                  ├─"if"─┴─◄─┘│                                        │
-│                                  └───"out"───┘                                        │
-├───────────────────┬"const"┬<identifier>┬──────────┬────────────────┬──────────────────┤
-│                   └─"var"─┘            └":"─<type>┴"="─<expression>┘                  │
-├──────────────────────────"build"─"{"┬────────────────┬"}"─────────────────────────────┤
-│                                     ├<expression>─";"┤                                │
-│                                     └───────◄────────┘                                │
-├─────────────────────────────<expression>─"*"─<expression>─────────────────────────────┤
-├─────────────────────────────<expression>─"/"─<expression>─────────────────────────────┤
-├─────────────────────────────<expression>─"%"─<expression>─────────────────────────────┤
-├─────────────────────────────<expression>─"+"─<expression>─────────────────────────────┤
-├─────────────────────────────<expression>─"-"─<expression>─────────────────────────────┤
-├───────────────────────────────────"-"─<expression>────────────────────────────────────┤
-├─────────────────────────────<expression>─">"─<expression>─────────────────────────────┤
-├────────────────────────────<expression>─">="─<expression>─────────────────────────────┤
-├────────────────────────────<expression>─"=="─<expression>─────────────────────────────┤
-├────────────────────────────<expression>─"<="─<expression>─────────────────────────────┤
-├─────────────────────────────<expression>─"<"─<expression>─────────────────────────────┤
-├────────────────────────────<expression>─"!="─<expression>─────────────────────────────┤
-├────────────────────────────<expression>─"and"─<expression>────────────────────────────┤
-├────────────────────────────<expression>─"or"─<expression>─────────────────────────────┤
-└──────────────────────────────────"not"─<expression>───────────────────────────────────┘
+─"loop"─<block>─
+```
+
+*Break*:
+```
+─"break"┬──────┬────┬────────────┬
+        ├"loop"┼"^"┬┼<expression>┘
+        ├─"if"─┴─◄─┘│
+        └───"out"───┘
+```
+
+*Value Declaration*:
+```
+┬"const"┬<identifier>─
+└─"var"─┘
 ```
 
 ### Source Unit
