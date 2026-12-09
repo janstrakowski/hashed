@@ -120,17 +120,12 @@ where
 
 ### Reference Assignment
 ```
-─<expression>─"="─"&"─
+─<expression>─"&="─
 ```
 
 ### Dereference
 ```
 ─"*"─<expression>─
-```
-
-### Dereference Assignment
-```
-─<expression>─"="─"*"─
 ```
 
 ### Call
@@ -165,7 +160,7 @@ where
 
 ### Option Assignment
 ```
-─<expression>─"="─"?"─
+─<expression>─"?="─
 ```
 
 ### Multiplication
@@ -175,7 +170,7 @@ where
 
 ### Multiplication Assignment
 ```
-─<expression>─"="─"*"─<expression>─
+─<expression>─"*="─<expression>─
 ```
 
 ### Division
@@ -185,7 +180,7 @@ where
 
 ### Division Assignment
 ```
-─<expression>─"="─"/"─<expression>─
+─<expression>─"/="─<expression>─
 ```
 
 ### Remainder
@@ -195,7 +190,7 @@ where
 
 ### Remainder Assignment
 ```
-─<expression>─"="─"%"─<expression>─
+─<expression>─"%="─<expression>─
 ```
 
 ### Sum
@@ -205,17 +200,12 @@ where
 
 ### Sum Assignment
 ```
-─<expression>─"="─"+"─<expression>─
+─<expression>─"+="─<expression>─
 ```
 
 ### Negation
 ```
 ─"-"─<expression>─
-```
-
-### Negation Assignment
-```
-─"="─"-"─<expression>─
 ```
 
 ### Difference
@@ -225,7 +215,7 @@ where
 
 ### Difference Assignment
 ```
-─<expression>─"="─"-"─<expression>─
+─<expression>─"-="─<expression>─
 ```
 
 ### Greater
@@ -265,7 +255,7 @@ where
 
 ### Not Assigment
 ```
-─<expression>─"="─"not"─
+─<expression>─"not="─
 ```
 
 ### And
@@ -275,12 +265,16 @@ where
 
 ### And Assignment
 ```
-─<expression>─"="─"and"─<expression>─
+─<expression>─"and="─<expression>─
 ```
 
 ### Or
 ```
 ─<expression>─"or"─<expression>─
+```
+### Or Assignment
+```
+─<expression>─"or="─<expression>─
 ```
 
 ### Xor
@@ -288,9 +282,9 @@ where
 ─<expression>─"xor"─<expression>─
 ```
 
-### Or Assignment
+### Xor Assignment
 ```
-─<expression>─"="─"or"─<expression>─
+─<expression>─"xor="─<expression>─
 ```
 
 ### Block
@@ -357,7 +351,7 @@ The levels of operator precedence from the highest to the lowest:
 - *not*,
 - *and*,
 - *or*, *xor*,
-- *assignment*, *reference assignment*, *dereference assignment*, *option assignment*, *mulitplication assignment*, *division assignment*, *remainder assignment*, *sum assignment*, *negation assignment*, *difference assignment*, *and assignment*, *or assignment*.
+- *assignment*, *reference assignment*, *option assignment*, *mulitplication assignment*, *division assignment*, *remainder assignment*, *sum assignment*, *difference assignment*, *not assigment*, *and assignment*, *or assignment*.
 
 ### Other Rules
 *Greater*, *greater equal*, *equal*, *less equal*, *less*, *different* cannot be used as arguments one of another.
