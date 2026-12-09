@@ -68,6 +68,8 @@ where
 - *oct* is a Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
 
 *Whitespaces* and *comments* are not present in *floats*.
+
+*Floats* take precedence before *dot syntaxes* with *integers*, otherwise `1.2` for example, would be intepreted as *dot syntax* with integers `1` and `2`.
 ### String
 ```
 ─'"'┬────────────────────────┬'"'─
