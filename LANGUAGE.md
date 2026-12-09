@@ -3,17 +3,32 @@
 *Hashed* is a general-purpose compiled programming language with extremally unified WORD and metaprogramming model based on compile time code execution that can be closely integrated with the run time code.
 
 ## Syntax
+### Whitespaces and Comments
+#### Whitespace
+A ***whitespace*** is a sequence of one or more Unicode codepoints with `White_Space` *binary-property*. The token is right-associative, meaning once the first codepoint matches this rule, the token embraces all the codepoints until the first one that does not match.
+#### Comment
+```
+┬──<non-line-break>┬───┬
+├─────────◄────────┘   │
+└"/*"┬────────────┬"*/"┘
+     ├<codepoint>─┤
+     ├"\"┐        │
+     └─◄─┴───◄────┘
+```
+where
+- *non-line-break* is any Unicode codepoint except the surrogate range (`U+D800`-`U+DFFF`), *line-feed* (`U+000A`), *carriage-return* (`U+000D`), *next-line* (`U+0085`), *vertical-tab* (`U+000B`), *form-feed* (`U+000C`), *line-separator* (`U+2028`), and *paragraph-separator* (`U+2029`),
+- *codepoint* is any Unicode codepoint except the surrogate range (`U+D800`-`U+DFFF`), and `/` (`U+005C`).
+#### Convention
+Unless said otherwise, a combination of any number of *whitespaces* and *comments* can occur between any two adjacents grammar constructs. For example `1+2` and `1 + 2` are both valid.
 ### Identifier
 ```
 ┬<XID_Start>┬<XID_Continue>┬
 └───"_"─────┼──────────────┤
             └──────◄───────┘
 ```
-where *XID_Start* is a Unicode codepoint with `XID_Start` *binary property*, and *XID_Continue* is a Unicode codepoint with `XID_Continue` *binary property*.
-
-*Non-Special Char*:\
-Any Unicode codepoint except the surrogate range (`U+D800`-`U+DFFF`), `"` (`U+0022`), `\` (`U+005C`), and `$` (`U+0024`).
-
+where 
+- *XID_Start* is a Unicode codepoint with `XID_Start` *binary property*,
+- *XID_Continue* is a Unicode codepoint with `XID_Continue` *binary property*.
 ### Integer
 ```
 ┬───┬<dec>┬────┬
@@ -29,7 +44,10 @@ Any Unicode codepoint except the surrogate range (`U+D800`-`U+DFFF`), `"` (`U+00
          ├"1"┤
          └─◄─┘
 ```
-where *dec* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) range, *hex* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges, and *oct* is a Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
+where 
+- *dec* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) range,
+- *hex* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges,
+- *oct* is a Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
 
 ### Float
 ```
@@ -41,7 +59,10 @@ where *dec* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) range, *hex* i
  └──◄──┘   └──◄──┘   ├<hex>┤
                      └──◄──┘
 ```
-where *dec* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) range, *hex* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges, and *oct* is a Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
+where 
+- *dec* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) range,
+- *hex* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges,
+- *oct* is a Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
 
 ### String
 ```
@@ -68,7 +89,9 @@ where *dec* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) range, *hex* i
     │   └"{"─<expression>─"}"┤
     └───────────◄────────────┘
 ```
-where *non-special char* is a Unicode codepoint except the surrogate range (`U+D800`-`U+DFFF`), `"` (`U+0022`), `\` (`U+005C`), and `$` (`U+0024`), and *hex* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges.
+where 
+- *non-special char* is any Unicode codepoint except the surrogate range (`U+D800`-`U+DFFF`), `"` (`U+0022`), `\` (`U+005C`), and `$` (`U+0024`),
+- *hex* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges.
 
 ### Precomputed
 ```
