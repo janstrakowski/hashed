@@ -1,6 +1,6 @@
 # *Hashed* Programming Language Specification
 ## About
-*Hashed* is a general-purpose compiled programming language with extremally unified WORD and metaprogramming model based on compile time code execution that can be closely integrated with the run time code.
+*Hashed* is a general-purpose compiled programming language with unified type model and metaprogramming model based on compile time code execution that can be closely integrated with the run time code.
 
 ## Syntax
 ### Whitespaces and Comments
