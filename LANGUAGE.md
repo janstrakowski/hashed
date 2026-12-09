@@ -2,32 +2,19 @@
 ## About
 *Hashed* is a general-purpose compiled programming language with extremally unified WORD and metaprogramming model based on compile time code execution that can be closely integrated with the run time code.
 
-*Identifier*:
+## Syntax
+### Identifier
 ```
 ┬<XID_Start>┬<XID_Continue>┬
 └───"_"─────┼──────────────┤
             └──────◄───────┘
 ```
-
-*XID_Start*:\
-A Unicode codepoint with `XID_Start` *binary property*.
-
-*XID_Continue*:\
-A Unicode codepoint with `XID_Continue` *binary property*.
+where *XID_Start* is a Unicode codepoint with `XID_Start` *binary property*, and *XID_Continue* is a Unicode codepoint with `XID_Continue` *binary property*.
 
 *Non-Special Char*:\
 Any Unicode codepoint except the surrogate range (`U+D800`-`U+DFFF`), `"` (`U+0022`), `\` (`U+005C`), and `$` (`U+0024`).
 
-*Hex*:\
-A Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges.
-
-*Dec*:\
-A Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) range.
-
-*Oct*:\
-A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
-
-*Integer*:
+### Integer
 ```
 ┬───┬<dec>┬────┬
 │   └──◄──┘    │
@@ -42,8 +29,9 @@ A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
          ├"1"┤
          └─◄─┘
 ```
+where *dec* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) range, *hex* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges, and *oct* is a Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
 
-*Float*:
+### Float
 ```
 ┬┬<dec>┬"."┬<dec>┬───────────┬
 │└──◄──┘   └──◄──┴─"e"┬─────┬┤
@@ -53,8 +41,9 @@ A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
  └──◄──┘   └──◄──┘   ├<hex>┤
                      └──◄──┘
 ```
+where *dec* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) range, *hex* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges, and *oct* is a Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
 
-*String*:
+### String
 ```
 ─'"'┬────────────────────────┬'"'─
     ├───<non-special char>───┤
@@ -79,161 +68,234 @@ A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
     │   └"{"─<expression>─"}"┤
     └───────────◄────────────┘
 ```
+where *non-special char* is a Unicode codepoint except the surrogate range (`U+D800`-`U+DFFF`), `"` (`U+0022`), `\` (`U+005C`), and `$` (`U+0024`), and *hex* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges.
 
-*Precomputed*:
+### Precomputed
 ```
 ─"["─<expression>─"]"─
 ```
 
-*Cast*:
+### Cast
 ```
 ─"("─<expression>─")"─<expression>─
 ```
 
-*Assigment*:
+### Assigment
 ```
 ─<expression>─"="─<expression>─
 ```
 
-*Reference*:
+### Reference
 ```
 ─"&"─<expression>─
 ```
 
-*Dereference*:
+### Reference Assignment
+```
+─<expression>─"="─"&"─
+```
+
+### Dereference
 ```
 ─"*"─<expression>─
 ```
 
-*Dereference Assigment*:
+### Dereference Assignment
 ```
-─"="─"*"─
+─<expression>─"="─"*"─
 ```
 
-*Option*:
+### Call
+```
+─<expression>─<block>─
+```
+
+### Dot Syntax
+```
+─<expression>─"."─<expression>─
+```
+
+### Implied Dot Syntax
+```
+─"."─<expression>─
+```
+
+### Long Dot Syntax
+```
+─<expression>─"."─<expression>─<block>─
+```
+
+### Long Implied Dot Syntax
+```
+─"."─<expression>─<block>─
+```
+
+### Option
 ```
 ─"?"─<expression>─
 ```
 
-*Option Assignment*:
+### Option Assignment
 ```
-─"="─"?"─
-```
-
-*Procedure*:
-```
-─<expression>─"->"─<expression>─
+─<expression>─"="─"?"─
 ```
 
-*Procedure Assignment*:
+### Multiplication
 ```
-─<expression>─"="─"->"─<expression>─
+─<expression>─"*"─<expression>─
 ```
 
-*Block*:
+### Multiplication Assignment
+```
+─<expression>─"="─"*"─<expression>─
+```
+
+### Division
+```
+─<expression>─"/"─<expression>─
+```
+
+### Division Assignment
+```
+─<expression>─"="─"/"─<expression>─
+```
+
+### Remainder
+```
+─<expression>─"%"─<expression>─
+```
+
+### Remainder Assignment
+```
+─<expression>─"="─"%"─<expression>─
+```
+
+### Sum
+```
+─<expression>─"+"─<expression>─
+```
+
+### Sum Assignment
+```
+─<expression>─"="─"+"─<expression>─
+```
+
+### Negation
+```
+─"-"─<expression>─
+```
+
+### Negation Assignment
+```
+─"="─"-"─<expression>─
+```
+
+### Difference
+```
+─<expression>─"-"─<expression>─
+```
+
+### Difference Assignment
+```
+─<expression>─"="─"-"─<expression>─
+```
+
+### Greater
+```
+─<expression>─">"─<expression>─
+```
+
+### Greater Equal
+```
+─<expression>─">="─<expression>─
+```
+
+### Equal
+```
+─<expression>─"=="─<expression>─
+```
+
+### Less Equal
+```
+─<expression>─"<="─<expression>─
+```
+
+### Less
+```
+─<expression>─"<"─<expression>─
+```
+
+### Different
+```
+─<expression>─"!="─<expression>─
+```
+
+### Not
+```
+─"not"─<expression>─
+```
+
+### Not Assigment
+```
+─<expression>─"="─"not"─
+```
+
+### And
+```
+─<expression>─"and"─<expression>─
+```
+
+### And Assignment
+```
+─<expression>─"="─"and"─<expression>─
+```
+
+### Or
+```
+─<expression>─"or"─<expression>─
+```
+
+### Xor
+```
+─<expression>─"xor"─<expression>─
+```
+
+### Or Assignment
+```
+─<expression>─"="─"or"─<expression>─
+```
+
+### Block
 ```
 ─"{"┬<expression>┬────┬"}"─
     │            └";"┬┘
     └───────◄────────┘
 ```
 
-*Block Mutation*:
+### Value Declaration
 ```
-─<expression>─"="─"{"┬<expression>┬────┬"}"─
-                     │            └";"┬┘
-                     └───────◄────────┘
-```
-
-*Product*/*Division*/*Remainder*/*Sum*/*Difference*/*Application*/*Dot Application*/*If*/*Loop*/*Break*/*Declaration*:
-```
-─<expression>┬"*"┬<expression>─
-             ├"/"┤
-             ├"%"┤
-             ├"+"┤
-             ├"-"┤
+┬"const"┬<identifier>─
+└─"var"─┘
 ```
 
-*Product Mutation*:
-```
-─<expression>─"="─"*"─<expression>─
-```
-
-*Division*:
-```
-─<expression>─"/"─<expression>─
-```
-
-*Division Mutation*:
-```
-─<expression>─"="─"/"─<expression>─
-```
-
-*Remainder*:
-```
-─<expression>─"%"─<expression>─
-```
-
-*Remainder Assignment*:
-```
-─<expression>─"="─"%"─<expression>─
-```
-
-*Sum*:
-```
-─<expression>─"+"─<expression>─
-```
-
-*Sum Mutation*:
-```
-─<expression>─"="─"+"─<expression>─
-```
-
-*Difference*:
-```
-─<expression>─"-"─<expression>─
-```
-
-*Application*:
-```
-─<expression>─<block>─
-```
-
-*Dot Application*:
-```
-─<expression>─"."─<expression>┬───────┬
-                              └<block>┘
-```
-
-*Dot Application Assignment*:
-```
-─<expression>─"="─"."─<expression>┬───────┬
-                                  └<block>┘
-```
-
-*If*:
+### If
 ```
 ┬"if"┬"("─<expression>─")"┬<block>┬──────────────┬
 │    └──────<block>───────┘       └"else"┬<block>┘
 └───────────────────◄────────────────────┘
 ```
 
-*Loop*:
+### Loop
 ```
 ─"loop"─<block>─
 ```
 
-*Break*:
+### Break
 ```
 ─"break"┬──────┬────┬────────────┬
         ├"loop"┼"^"┬┼<expression>┘
         ├─"if"─┴─◄─┘│
         └───"out"───┘
-```
-
-*Value Declaration*:
-```
-┬"const"┬<identifier>─
-└─"var"─┘
 ```
 
 ### Source Unit
@@ -243,9 +305,33 @@ A Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
 └───────◄────────┘
 ```
 
-### Extra Information
-In between any two adjacent constructs except inside integer literals (`0000`, `0xAAAA`, `0o7777`, `0b1111`), floating-point literals (`0.0`, `0.0e0`, `A.Ap`, `A.ApA`), and inside strings ("aaa") except inside string interpolation ("${1 + 2}"), there may occur any number of *whitespaces* or *comments*.
+### Whitespace and Comments
+A *whitespace* is a sequence of one or more Unicode codepoint with `White_Space` *binary-property*. A *comment* is either a *sigle-line comment* or a *multiple line comment*. A *single line comment* is `//`, followed by a sequence of codepoints until (but not including) the line end. A *multiple line comment* is `/*`, followed by a sequence of codepoints until, and including, the first `*/` which is not prefixed with `/`.
 
-*A whitespace* is any Unicode codepoint with `White_Space` *binary property*.
+A combination of any number (or none) of *whitespaces* and *comments* is allowed between any two adjacent syntax constructs except inside an *identifer*, an *integer*, a *float*, and a *string* but is allowed again inside `${}`.
 
-*A comment* is a sequence of codepoints surrounded by a pair of `/*` (*a solidus*, `U+002F` and *an asterisk*, `U+002A`) and `*/` (*an asterisk*, `U+002A` and *a solidus*, `U+002F`) where the last character in the codepoint sequence is not `*` (*an asterisk*, `U+002A`) or prefixed with `//` (two *soliduses*, `U+002F`) and ending with the end of the line.
+### Associativity
+The left-associative constructs are: *dot syntax*, *long dot syntax*, *multiplication*, *division*, *remainder*, *sum*, *difference*, *and*, *or*, *xor*.
+
+The right-associative construct are: *assignment*, *multiplication assignment*, *division assignment*, *remainder assignment*, *sum assignment*, *difference assignment*, *and assignment*, *or assignment*.
+
+### Operator Precedence
+The levels of operator precedence from the highest to the lowest:
+- *long dot syntax*,
+- *dot syntax*,
+- *implied dot syntax*,
+- *long implied dot syntax*,
+- *call*,
+- *reference*, *dereference*, *option*, *cast*,
+- *multiplication*, *division*, *remainder*,
+- *sum*, *difference*, *negation*,
+- *greater*, *greater equal*, *equal*, *less equal*, *less*, *different*,
+- *not*,
+- *and*,
+- *or*, *xor*,
+- *assignment*, *reference assignment*, *dereference assignment*, *option assignment*, *mulitplication assignment*, *division assignment*, *remainder assignment*, *sum assignment*, *negation assignment*, *difference assignment*, *and assignment*, *or assignment*.
+
+### Other Rules
+*Greater*, *greater equal*, *equal*, *less equal*, *less*, *different* cannot be used as arguments one of another.
+
+*Negation* cannot take *sum* or *difference* as its argument.
