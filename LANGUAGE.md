@@ -29,6 +29,8 @@ Unless said otherwise, a combination of any number of *whitespaces* and *comment
 where 
 - *XID_Start* is a Unicode codepoint with `XID_Start` *binary property*,
 - *XID_Continue* is a Unicode codepoint with `XID_Continue` *binary property*.
+
+*Whitespaces* and *comments* are not present in *identifiers*.
 ### Integer
 ```
 ┬───┬<dec>┬────┬
@@ -49,6 +51,7 @@ where
 - *hex* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges,
 - *oct* is a Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
 
+*Whitespaces* and *comments* are not present in *integers*.
 ### Float
 ```
 ┬┬<dec>┬"."┬<dec>┬───────────┬
@@ -64,6 +67,7 @@ where
 - *hex* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges,
 - *oct* is a Unicode codepoint in `0`-`7` (`U+0030`-`U+0037`) range.
 
+*Whitespaces* and *comments* are not present in *floats*.
 ### String
 ```
 ─'"'┬────────────────────────┬'"'─
@@ -93,6 +97,7 @@ where
 - *non-special char* is any Unicode codepoint except the surrogate range (`U+D800`-`U+DFFF`), `"` (`U+0022`), `\` (`U+005C`), and `$` (`U+0024`),
 - *hex* is a Unicode codepoint in `0`-`9` (`U+0030`-`U+0039`) or `A`-`F` (`U+0041`-`U+0046`) ranges.
 
+*Whitespaces* and *comments* are not present inside *strings* except they may be present as the part of the *expression* inside `${}` (string interpolation).
 ### Precomputed
 ```
 ─"["─<expression>─"]"─
