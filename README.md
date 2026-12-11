@@ -1,24 +1,64 @@
 **Work in progress**
 
-This project is in its early development.
+This programming language project is still in its early stages. 
 
-I'm writing the language specification, and after it's done, I'm going to start the implementation.
+I'm going to start the implementation soon but for now I'm writing a sort of specification draft to lay out the core design. The shape is going to change in the future, almost certainly.
+
+The name *Hashed* is just a codename for now, and also may change later.
+
+The examples below are conceptual. I'm currently designing the syntax, so it's not the point when I know things like that.
 
 ---
 
 # Hashed
-*Hashed* is a compiled statically typed systems programming language with simplicity and power in mind, that has a well-integrated compile-time-code-execution based metaprogramming framework.
+*Hashed* is a general-purpose compiled programming language with a focus on simplicity and flexible compile-time code driven metaprogramming system. 
 
-In *Hashed* types are sets of named constants. The compiler and the compile-time code access them to determine what is applicable to the type. For example (I haven't started settling the memory model yet, so it's just a hypotetical example) when the compiler wonders how to allocate a variable of type A on the stack, it could query type A's `size` property and allocate `size` bytes.
+## *Everything is an expression*
+All constructs (blocks, *ifs*, loops, breaks, types, entire source files) are expressions. 
 
-*Hashed* supports metaprogramming with compile-time-execution. Use `!<expression>` to run code at compile-time, and *paste* the result in the place of `!<expression>`. For example (this design is also not settled), make an *Int* list type with `!list{Int}`.
-## Examples
-(The examples will show up once the specification is finished.)
+```hashed
+// A source file is by default a list of expressions executed sequentially (like a block)
+const world = "World";
+println("Hello, ${world}");
+```
+
+```hashed
+// A block is expressions executed sequentially, returning the last expression's value
+const abc = {
+  println("Hi!");
+  1+2;
+};
+println("${abc}");
+// Prints 3.
+```
+
+```hashed
+// Types are expressions as well, only executed at compile time
+// Btw, types are assigned only though type inference (that's why there's a cast)
+const list = (list{int}) {1, 2, 3};
+// list{} is a function invoked at compile-time
+```
+
+## Types are sets of attributes
+Types are sets of string names mapped to type. A type with its named is called an attribute.
+
+A type is a subtype of something, if it contains all the required attributes. For example a type is an *int* if it contains `is_int: logic` attribute.
+## *Build* Blocks
+The build system is built-in in the language. Use a *build* block to override the default *source file as the program* behavior and specify it yourself.
+```hashed
+const entrypoint = (proc{(), ()}) println("Hello, World!");
+
+build {
+  println("Building the app...");
+  const compiled = compile(entrypoint);
+  if (flags.contains{"run"}) {
+    run{compiled};
+  }
+}
+```
 ## Specification
-It's not finished yet; but you can see it here [LANGUAGE.md](LANGUAGE.md).
+It's not finished yet but you can see what's currently there in [LANGUAGE.md](LANGUAGE.md).
 ## License
 [MIT](LICENSE.txt).
-## Note About Name
-The name *Hashed* may not be final. If a better name is found or proposed, it will probably replace the original.
 ## Donate
 See [DONATIONS.md](DONATIONS.md).
