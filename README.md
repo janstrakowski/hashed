@@ -11,7 +11,7 @@ The examples below are conceptual. I'm currently designing the syntax, so it's n
 ---
 
 # Hashed
-*Hashed* is a general-purpose compiled programming language with a focus on simplicity and flexible compile-time code driven metaprogramming system. 
+*Hashed* is a general-purpose compiled programming language with a focus on simplicity and flexible compile-time-code driven metaprogramming system. 
 
 ## *Everything is an expression*
 All constructs (blocks, *ifs*, loops, breaks, types, entire source files) are expressions. 
