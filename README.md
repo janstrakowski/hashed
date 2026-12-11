@@ -43,6 +43,11 @@ const list = (list{int}) {1, 2, 3};
 Types are sets of string names mapped to type. A type with its named is called an attribute.
 
 A type is a subtype of something, if it contains all the required attributes. For example a type is an *int* if it contains `is_int: logic` attribute.
+## Compile-Time Value Substitutions
+```hashed
+// You can precomputed values at compile-time and subsititute them with [...] syntax
+send_message([base64_encode{"Bob has a cat."})]);
+```
 ## *Build* Blocks
 The build system is built-in in the language. Use a *build* block to override the default *source file as the program* behavior and specify it yourself.
 ```hashed
