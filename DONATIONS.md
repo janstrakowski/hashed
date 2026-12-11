@@ -1,6 +1,6 @@
 # Donations
 
-Here are the ways you can support my work. I am currently a student, so I develop this project in my spare time. These donations help buy me a coffee, or if enough support is raised, help me spend more time building tools like this instead of taking on a corporate job.
+Here are the ways how you can support me:
 
 ## Donation Options
 
