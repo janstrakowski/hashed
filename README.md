@@ -6,6 +6,50 @@ This programming launguage is not yet available for use. Neither any demos are a
 
 Currently the processes of design and implementation are going in parallel to make the preview version. See the sections below and [LANGUAGE.md](LANGUAGE.md) to get an idea of how it might look like.
 
+## CLI Prototype
+CLI handler is implemented partially:
+```
+hashed/src main ? ❯ ./hashed 
+A path must be provided or --stdin option to pass stdin.
+
+hashed/src main ? ✗ ./hashed --stdin
+Completed in 0.000008736s.
+
+hashed/src main ? ❯ ./hashed -V
+Hashed compiler v0.1.0.
+
+hashed/src main ? ❯ ./hashed --version
+Hashed compiler v0.1.0.
+
+hashed/src main ? ❯ ./hashed --help
+usage: hashed [-h|--help] [-V|--version] [--stdin] [--utf8] [--utf16] [--utf32] [--le] [--be] [path]
+
+The Hashed programming language compiler v0.1.0.
+
+Options:
+  --stdin        stdin is passed instead of a file
+  -h, --help     shows this help message and exits
+  -V, --version  shows the compiler version
+
+hashed/src main ? ❯ ./hashed abc.hashed
+Completed in 0.000008987s.
+
+hashed/src main ? ❯ HASHED_PRINT_INPUT_INFO=1 ./hashed --stdin --utf16
+---INPUTS---
+Encoding: UTF16, little-endian.
+Source: STDIN.
+------------
+Completed in 0.000028033s.
+
+hashed/src main ? ❯ HASHED_PRINT_INPUT_INFO=1 ./hashed --stdin --utf32 --be
+---INPUTS---
+Encoding: UTF32, big-endian.
+Source: STDIN.
+------------
+Completed in 0.000035928s.
+
+hashed/src main ? ❯ 
+```
 ---
 
 # Hashed
