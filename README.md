@@ -4,7 +4,7 @@
 
 This programming launguage is not yet available for use. Neither any demos are available.
 
-Currently the processes of design and implementation are going in parallel to make the preview version. See the sections below and [LANGUAGE.md][LANGUAGE.md] to get an idea of how it might look like.
+Currently the processes of design and implementation are going in parallel to make the preview version. See the sections below and [LANGUAGE.md](LANGUAGE.md) to get an idea of how it might look like.
 
 ---
 
