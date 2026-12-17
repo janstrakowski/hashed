@@ -2,7 +2,7 @@
 
 **Work in Progress.**
 
-This programming launguage is not yet available for use. Neither any demos are available.
+This programming launguage is not yet available for use.
 
 Currently the processes of design and implementation are going in parallel to make the preview version. See the sections below and [LANGUAGE.md](LANGUAGE.md) to get an idea of how it might look like.
 
@@ -50,6 +50,15 @@ Completed in 0.000035928s.
 
 hashed/src main ? ❯ 
 ```
+### Try It Yourself
+You need [Goose](https://aardappel.github.io/goose/index.html) installed. Currently only Linux is supported.
+
+1. Clone this repo.
+2. From the inside run `goose build src/main.goose`.
+3. Run `src/main <CLI ARGS>`.
+
+Passing `--help` or `-h` shows the help.
+
 ---
 
 # Hashed
