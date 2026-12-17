@@ -1,3 +1,12 @@
+import utf;
+
+struct ParseCtx {
+  source: u8[:],
+  utf: Encoding,
+  pos: int,
+  arena: Node[>..]&,
+}
+
 struct Span {
   start: int,
   end: int,
@@ -149,7 +158,7 @@ fn parse_expression(parent: int, source: string, arena: Node[>..]&) -> int {
   let idx = parse_int(parent, source)
 }
 
-fn parse_source(source: string, arena: Node[>..]&) {
+fn parse_source(ctx: ParseCtx&) {
   let root = push_node(-1, Rule.Source, Span { 0, 0 }, arena);
   loop {
     let idx = parse_expression(root, source, arena);
@@ -158,4 +167,16 @@ fn parse_source(source: string, arena: Node[>..]&) {
       break;
     }
   }
+}
+
+fn parse(source: u8[:], utf: Encoding, arena: Node[>..]&) {
+  let endian, len = read_bom(source, encoding_bits(utf));
+  utf = change_endian(utf, endian);
+  let ctx = ParseCtx {
+    source,
+      utf,
+      len,
+    arena,
+  };
+  parse_source(&ctx);
 }

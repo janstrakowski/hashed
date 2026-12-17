@@ -1,4 +1,0 @@
-enum Endian {
-  Big,
-  Little,
-}
