@@ -1,69 +1,56 @@
-**Work in progress**
+# Status
 
-This programming language project is still in its early stages. 
+**Work in Progress.**
 
-I'm going to start the implementation soon but for now I'm writing a sort of specification draft to lay out the core design. The shape is going to change in the future, almost certainly.
+This programming launguage is not yet available for use. Neither any demos are available.
 
-The name *Hashed* is just a codename for now, and also may change later.
-
-The examples below are conceptual. I'm currently designing the syntax, so it's not the point when I know things like that.
+Currently the processes of design and implementation are going in parallel to make the preview version. See the sections below and [LANGUAGE.md][LANGUAGE.md] to get an idea of how it might look like.
 
 ---
 
 # Hashed
-*Hashed* is a general-purpose compiled programming language with a focus on simplicity and flexible compile-time-code driven metaprogramming system. 
 
-## *Everything is an expression*
-All constructs (blocks, *ifs*, loops, breaks, types, entire source files) are expressions. 
-
+## File is a Block of Expressions
 ```hashed
-// A source file is by default a list of expressions executed sequentially (like a block)
-const world = "World";
-println("Hello, ${world}");
+// This just may be a file
+const a = 3;
+const b = 7 * 4;
+print("The sum is ${a+b}.");
 ```
 
+## Expressions have Return Value
 ```hashed
-// A block is expressions executed sequentially, returning the last expression's value
-const abc = {
-  println("Hi!");
-  1+2;
+// Prints "Hello, World!" and returs 7
+const ret = {
+  print("Hello, World!");
+  7;
 };
-println("${abc}");
-// Prints 3.
 ```
 
+## Metaprogramming through Compile Time Code
 ```hashed
-// Types are expressions as well, only executed at compile time
-// Btw, types are assigned only though type inference (that's why there's a cast)
-const list = (list{int}) {1, 2, 3};
-// list{} is a function invoked at compile-time
+const lookup_table = !gen_lookup_table_1();
 ```
 
-## Types are sets of attributes
-Types are sets of string names mapped to type. A type with its named is called an attribute.
-
-A type is a subtype of something, if it contains all the required attributes. For example a type is an *int* if it contains `is_int: logic` attribute.
-## Compile-Time Value Substitutions
+## Type System Integration with Compile Time Code
 ```hashed
-// You can precomputed values at compile-time and subsititute them with [...] syntax
-send_message([base64_encode{"Bob has a cat."})]);
-```
-## *Build* Blocks
-The build system is built-in in the language. Use a *build* block to override the default *source file as the program* behavior and specify it yourself.
-```hashed
-const entrypoint = (proc{(), ()}) println("Hello, World!");
-
-build {
-  println("Building the app...");
-  const compiled = compile(entrypoint);
-  if (flags.contains{"run"}) {
-    run{compiled};
-  }
+// A type is an entry in the type registry, tracked by an index
+! const blank_type = regtype(name = "blank");
+// Prints the index, for example 0.
+! print(blank_type);
+proc blank -> int {
+  assert false;
 }
 ```
+
+## Code instead of Generics
+```hashed
+var stringkv : map(string, string);
+```
+
 ## Specification
-It's not finished yet but you can see what's currently there in [LANGUAGE.md](LANGUAGE.md).
+[LANGUAGE.md](LANGUAGE.md).
 ## License
-[MIT](LICENSE.txt).
+MIT ([LICENSE.txt](LICENSE.txt)).
 ## Donate
-See [DONATIONS.md](DONATIONS.md).
+[DONATIONS.md](DONATIONS.md).

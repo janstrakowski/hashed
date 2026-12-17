@@ -1,4 +1,12 @@
-fn decode_cp(source: string, start: int, enc: int) -> i32 {
+import endianness;
+
+enum Encoding {
+  UTF8,
+  UTF16,
+  UTF32,
+}
+
+fn decode_cp(source: string, start: int, enc: Encoding, end: Endianness) -> i32 {
   guard enc != 8 else {
     let raw = utf8_decode_raw(source, start);
     guard raw >= 0 else {
@@ -16,7 +24,17 @@ fn decode_cp(source: string, start: int, enc: int) -> i32 {
     return utf16_decode(source, start, enc > 0);
   }
   guard enc != 32 && enc != -32 else {
-    return utf32_decode(source, start, enc > 0);
+    let raw = utf32_decode(source, start, enc > 0);
+    guard raw >= 0 else {
+      return raw;
+    }
+    guard raw <= 0x10FFFF else {
+      return -2;
+    }
+    guard raw < 0xD800 || raw > 0xDFFF else {
+      return -4;
+    }
+    return raw;
   }
   assert false;
 }
@@ -97,11 +115,17 @@ fn utf16_decode(source: string, start: int, endian: bool) -> i32 {
   guard u1 >= 0xD800 && u1 <= 0xDFFF else {
     return u1;
   }
-  guard source.len - start > 4 else {
+  guard u1 >= 0xD800 && u1 <= 0xDBFF else {
+    return -2;
+  }
+  guard source.len - start >= 4 else {
     return -3;
   }
-  let u2 = utf16_unit(source, start + 1, endian);
-  return 0x10000 + (((u1 - 0xD800) << 10) | (u2 - 0x0xDC00));
+  guard u1 >= 0xDC00 && u1 <= 0xDFFF else {
+    return -2;
+  }
+  let u2 = utf16_unit(source, start + 2, endian);
+  return 0x10000 + (((u1 - 0xD800) << 10) | (u2 - 0xDC00));
 }
 
 fn utf32_decode(source: string, start: int, endian: bool) -> i32 {
@@ -109,8 +133,8 @@ fn utf32_decode(source: string, start: int, endian: bool) -> i32 {
     return -1;
   }
   if endian {
-    return (source[start + 3] << 24) | (source[start + 2] << 16) | (source[start + 1] << 8) | source[start];
-  } else {
     return (source[start] << 24) | (source[start + 1] << 16) | (source[start + 2] << 8) | source[start + 3];
+  } else {
+    return (source[start + 3] << 24) | (source[start + 2] << 16) | (source[start + 1] << 8) | source[start];
   }
 }
