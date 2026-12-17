@@ -1,8 +1,4 @@
-# Donations
-
-Here are the ways how you can support me:
-
-## Donation Options
+# Donation Options
 
 ### Bank / Wire Transfer
 
@@ -23,7 +19,6 @@ SWIFT/BIC: TRWIUS35XXX
 Account number: 316956304043660
 Bank name & address: Wise US Inc, 108 W 13th St, Wilmington, DE 19801, United States
 ```
-*(If the sender’s bank requires a beneficiary address, please contact me by email and I will provide it privately.)*
 
 #### EUR (SEPA or international)
 ```
@@ -34,4 +29,4 @@ Bank name & address: Wise, Rue du Trône 100, 3rd floor, Brussels, 1050, Belgium
 ```
 
 ### Card / Apple Pay / Google Pay
-Use ***[Buy Me a Coffee](https://buymeacoffee.com/janstrakowski)***. (5% cut)
+***[Buy Me a Coffee](https://buymeacoffee.com/janstrakowski)***. (5% cut)
