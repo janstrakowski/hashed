@@ -107,3 +107,7 @@ var stringkv : map(string, string);
 MIT ([LICENSE.txt](LICENSE.txt)).
 ## Donate
 [DONATIONS.md](DONATIONS.md).
+
+---
+
+And btw this project is developed on ArchLinux.
