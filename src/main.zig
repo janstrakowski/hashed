@@ -5,6 +5,7 @@ const parser_mod = @import("parser.zig");
 const value = @import("value.zig");
 const eval = @import("eval.zig");
 const module = @import("module.zig");
+const c_compiler = @import("c_compiler.zig");
 
 const ns_per_s: u128 = std.time.ns_per_s;
 const s_per_min: u128 = 60;
@@ -41,6 +42,7 @@ fn printUsage(w: *std.Io.Writer) !void {
         \\  hashed build <path>   Execute global build { ... } blocks at compile time
         \\  hashed tokens <path>  Print lexer tokens (file or module.hd)
         \\  hashed ast <path>     Print parsed AST for file or module tree
+        \\  hashed c <file.c>     Invoke the built-in C23 compiler on a C source file
         \\
     );
     try w.flush();
@@ -63,7 +65,7 @@ pub fn main(init: std.process.Init) !void {
     if (args.len < 2) {
         try printUsage(stdout);
     } else {
-        const mode: enum { run, build, tokens, ast } = if (std.mem.eql(u8, args[1], "run"))
+        const mode: enum { run, build, tokens, ast, c } = if (std.mem.eql(u8, args[1], "run"))
             .run
         else if (std.mem.eql(u8, args[1], "build"))
             .build
@@ -71,6 +73,8 @@ pub fn main(init: std.process.Init) !void {
             .tokens
         else if (std.mem.eql(u8, args[1], "ast"))
             .ast
+        else if (std.mem.eql(u8, args[1], "c"))
+            .c
         else
             .run;
 
@@ -83,47 +87,55 @@ pub fn main(init: std.process.Init) !void {
             return error.MissingFileArgument;
         };
 
-        const mod = module.Module.load(init.io, alloc, target_path) catch |err| {
-            try stderr.print("Load error: {s}\n", .{@errorName(err)});
-            try stderr.flush();
-            return err;
-        };
+        if (mode == .c) {
+            const c_src = try std.Io.Dir.cwd().readFileAlloc(init.io, target_path, alloc, .unlimited);
+            const c_unit = try c_compiler.compileC23(alloc, c_src);
+            try c_unit.dump(stdout);
+            try stdout.flush();
+        } else {
+            const mod = module.Module.load(init.io, alloc, target_path) catch |err| {
+                try stderr.print("Load error: {s}\n", .{@errorName(err)});
+                try stderr.flush();
+                return err;
+            };
 
-        switch (mode) {
-            .tokens => {
-                const source = mod.source orelse {
-                    try stderr.writeAll("No source file (module.hd) in directory module\n");
-                    try stderr.flush();
-                    return error.NoSourceFile;
-                };
-                const tokens = try lexer.Lexer.tokenizeAll(alloc, source);
-                for (tokens) |tok| {
-                    try stdout.print("{d}:{d} {s} \"{s}\"\n", .{
-                        tok.line,
-                        tok.col,
-                        @tagName(tok.tag),
-                        tok.slice(source),
-                    });
-                }
-                try stdout.flush();
-            },
-            .ast => {
-                try mod.dumpAst(stdout, 0);
-                try stdout.flush();
-            },
-            .build => {
-                var ev = eval.Evaluator.init(alloc, stdout, stderr);
-                try mod.runBuilds(&ev);
-            },
-            .run => {
-                var ev = eval.Evaluator.init(alloc, stdout, stderr);
-                const result = try mod.run(&ev);
-                if (result != .unit) {
-                    try result.format(stdout);
-                    try stdout.writeByte('\n');
+            switch (mode) {
+                .c => unreachable,
+                .tokens => {
+                    const source = mod.source orelse {
+                        try stderr.writeAll("No source file (module.hd) in directory module\n");
+                        try stderr.flush();
+                        return error.NoSourceFile;
+                    };
+                    const tokens = try lexer.Lexer.tokenizeAll(alloc, source);
+                    for (tokens) |tok| {
+                        try stdout.print("{d}:{d} {s} \"{s}\"\n", .{
+                            tok.line,
+                            tok.col,
+                            @tagName(tok.tag),
+                            tok.slice(source),
+                        });
+                    }
                     try stdout.flush();
-                }
-            },
+                },
+                .ast => {
+                    try mod.dumpAst(stdout, 0);
+                    try stdout.flush();
+                },
+                .build => {
+                    var ev = eval.Evaluator.init(alloc, stdout, stderr);
+                    try mod.runBuilds(&ev);
+                },
+                .run => {
+                    var ev = eval.Evaluator.init(alloc, stdout, stderr);
+                    const result = try mod.run(&ev);
+                    if (result != .unit) {
+                        try result.format(stdout);
+                        try stdout.writeByte('\n');
+                        try stdout.flush();
+                    }
+                },
+            }
         }
     }
 
@@ -141,6 +153,7 @@ test {
     _ = parser_mod;
     _ = eval;
     _ = module;
+    _ = c_compiler;
 }
 
 test "writeElapsed formats sub-minute, minute, hour, and day durations" {
