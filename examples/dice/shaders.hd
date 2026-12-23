@@ -213,8 +213,10 @@ proc glyph_row(ch: int, py: int) -> int {
     const hiT = select(ch == 84, u32(0x1F040404), hiS); const loT = select(ch == 84, u32(0x00040404), loS);
     const hiCL = select(ch == 58, u32(0x000C0C00), hiT); const loCL = select(ch == 58, u32(0x000C0C00), loT);
     const hiAM = select(ch == 38, u32(0x0C121408), hiCL); const loAM = select(ch == 38, u32(0x0015120D), loCL);
-    const rt = bit_and(shr(hiAM, (3 - py) * 8), u32(0x1F));
-    const rb = bit_and(shr(loAM, (6 - py) * 8), u32(0x1F));
+    const hiN = select(ch == 78, u32(0x11191513), hiAM); const loN = select(ch == 78, u32(0x00111111), loAM);
+    const hiX = select(ch == 88, u32(0x11110A04), hiN); const loX = select(ch == 88, u32(0x000A1111), loN);
+    const rt = bit_and(shr(hiX, (3 - py) * 8), u32(0x1F));
+    const rb = bit_and(shr(loX, (6 - py) * 8), u32(0x1F));
     return select(py < 4, rt, rb);
 }
 
@@ -304,9 +306,251 @@ proc hud_frag() {
     const chf = select(cif == 8, d0, cf7);
     const a3 = hud_pixel(glyph_row(chf, lyf), pxf, lxf, lyf, cif, 9);
 
-    const alpha = max(max(a1, a2), a3);
-    if alpha < 0.1 {
+    // Clickable RTX toggle button (top-right, below FPS): "RTX: ON " / "RTX: OFF"
+    const rtx_on = screen.w > 0.5;
+    const btn_x = screen.x - 136.0;
+    const btn_y = 54.0;
+    const btn_w = 112.0;
+    const btn_h = 26.0;
+    const in_btn = (fx >= btn_x) and (fx <= btn_x + btn_w) and (fy >= btn_y) and (fy <= btn_y + btn_h);
+    const in_border = in_btn and ((fx < btn_x + 1.5) or (fx > btn_x + btn_w - 1.5) or (fy < btn_y + 1.5) or (fy > btn_y + btn_h - 1.5));
+
+    const lxr = to_int(floor((fx - (btn_x + 10.0)) / 2.0));
+    const lyr = to_int(floor((fy - (btn_y + 6.0)) / 2.0));
+    const cir = lxr / 6;
+    const pxr = lxr % 6;
+    const cr0 = select(cir == 0, 82, 32); // R
+    const cr1 = select(cir == 1, 84, cr0); // T
+    const cr2 = select(cir == 2, 88, cr1); // X
+    const cr3 = select(cir == 3, 58, cr2); // :
+    const cr5 = select(cir == 5, 79, cr3); // O
+    const cr6 = select(cir == 6, select(rtx_on, 78, 70), cr5); // N / F
+    const chr = select(cir == 7, select(rtx_on, 32, 70), cr6); // ' ' / F
+    const a_rtx = hud_pixel(glyph_row(chr, lyr), pxr, lxr, lyr, cir, 8);
+
+    const text_a = max(max(a1, a2), max(a3, a_rtx));
+    const any_draw = (text_a > 0.1) or in_btn;
+    if not any_draw {
         discard_frag();
     };
-    out_vec4(0, vec4(0.86, 0.89, 0.94, alpha * 0.92));
+
+    const btn_bg_on = vec3(0.10, 0.36, 0.22);
+    const btn_bg_off = vec3(0.10, 0.11, 0.14);
+    const btn_bg = select(rtx_on, btn_bg_on, btn_bg_off);
+    const btn_bd_on = vec3(0.32, 0.90, 0.56);
+    const btn_bd_off = vec3(0.45, 0.48, 0.56);
+    const btn_bd = select(rtx_on, btn_bd_on, btn_bd_off);
+    const panel_col = select(in_border, btn_bd, btn_bg);
+    const panel_a = select(in_border, 0.95, 0.72);
+    const text_col = select(rtx_on and in_btn, vec3(0.86, 1.0, 0.92), vec3(0.86, 0.89, 0.94));
+
+    const out_rgb = select(text_a > 0.1, text_col, panel_col);
+    const out_a = select(text_a > 0.1, text_a * 0.95, panel_a);
+    out_vec4(0, vec4(out_rgb.x, out_rgb.y, out_rgb.z, out_a));
+}
+
+// ---- Real-time SDF Ray-Traced Shader (RTX mode) ----
+// Push constants:
+//   offset 0:  vec4 screen (width, height, die_visible, 0)
+//   offset 16: vec4 die_pos (x, y, z, 0)
+//   offset 32: vec4 die_rot (qx, qy, qz, qw)
+
+proc cross3(a: vec3, b: vec3) -> vec3 {
+    return vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+
+proc q_rot_inv(q: vec4, v: vec3) -> vec3 {
+    // Rotate by conjugate(-q.xyz, q.w) to move world rays into die local space
+    const u = vec3(-q.x, -q.y, -q.z);
+    const t = cross3(u, v) * 2.0;
+    return v + t * q.w + cross3(u, t);
+}
+
+proc q_rot(q: vec4, v: vec3) -> vec3 {
+    const u = vec3(q.x, q.y, q.z);
+    const t = cross3(u, v) * 2.0;
+    return v + t * q.w + cross3(u, t);
+}
+
+proc sdf_round_box(p: vec3) -> float {
+    const b = vec3(0.39, 0.39, 0.39);
+    const r = 0.11;
+    const q = vec3(abs(p.x) - b.x, abs(p.y) - b.y, abs(p.z) - b.z);
+    const qm = vec3(max(q.x, 0.0), max(q.y, 0.0), max(q.z, 0.0));
+    const inside = min(max(q.x, max(q.y, q.z)), 0.0);
+    return length(qm) + inside - r;
+}
+
+proc sdf_die_normal(p: vec3) -> vec3 {
+    const e = 0.0015;
+    const dx = sdf_round_box(vec3(p.x + e, p.y, p.z)) - sdf_round_box(vec3(p.x - e, p.y, p.z));
+    const dy = sdf_round_box(vec3(p.x, p.y + e, p.z)) - sdf_round_box(vec3(p.x, p.y - e, p.z));
+    const dz = sdf_round_box(vec3(p.x, p.y, p.z + e)) - sdf_round_box(vec3(p.x, p.y, p.z - e));
+    return normalize(vec3(dx, dy, dz));
+}
+
+proc rtx_trace_die(ro: vec3, rd: vec3, die_pos: vec3, die_rot: vec4) -> vec4 {
+    // Returns (hit_t, local_nx, local_ny, local_nz); hit_t < 0 means miss.
+    const lro = q_rot_inv(die_rot, ro - die_pos);
+    const lrd = q_rot_inv(die_rot, rd);
+    var t = 0.0;
+    var hit_t = -1.0;
+    var i = 0;
+    loop {
+        if i >= 48 { break; };
+        const p = lro + lrd * t;
+        const d = sdf_round_box(p);
+        if d < 0.0015 {
+            set hit_t = t;
+            break;
+        };
+        set t = t + d;
+        if t > 22.0 { break; };
+        set i = i + 1;
+    };
+    const hp = lro + lrd * max(hit_t, 0.0);
+    const ln = sdf_die_normal(hp);
+    return vec4(hit_t, ln.x, ln.y, ln.z);
+}
+
+proc rtx_shade_die(wp: vec3, lp: vec3, ln: vec3, wn: vec3, view_dir: vec3) -> vec3 {
+    const ax = abs(ln.x);
+    const ay = abs(ln.y);
+    const az = abs(ln.z);
+    const is_y = (ay >= ax) and (ay >= az);
+    const is_x = (ax >= ay) and (ax >= az);
+    const face_y = select(ln.y > 0.0, 1, 6);
+    const uv_y = select(ln.y > 0.0, vec2(lp.x, lp.z), vec2(lp.x, -lp.z));
+    const face_x = select(ln.x > 0.0, 2, 5);
+    const uv_x = select(ln.x > 0.0, vec2(-lp.z, lp.y), vec2(lp.z, lp.y));
+    const face_z = select(ln.z > 0.0, 3, 4);
+    const uv_z = select(ln.z > 0.0, vec2(lp.x, lp.y), vec2(-lp.x, lp.y));
+    const face = select(is_y, face_y, select(is_x, face_x, face_z));
+    const uv = select(is_y, uv_y, select(is_x, uv_x, uv_z));
+    const face_flat = select(is_y, ay, select(is_x, ax, az));
+
+    const r = 0.095;
+    const o = 0.24;
+    const m1 = 1.0 - smoothstep(r * 1.25 - 0.014, r * 1.25 + 0.014, length(uv));
+    const d2a = 1.0 - smoothstep(r - 0.014, r + 0.014, length(uv - vec2(-o, -o)));
+    const d2b = 1.0 - smoothstep(r - 0.014, r + 0.014, length(uv - vec2(o, o)));
+    const d4a = 1.0 - smoothstep(r - 0.014, r + 0.014, length(uv - vec2(o, -o)));
+    const d4b = 1.0 - smoothstep(r - 0.014, r + 0.014, length(uv - vec2(-o, o)));
+    const d0 = 1.0 - smoothstep(r - 0.014, r + 0.014, length(uv));
+    const d6a = 1.0 - smoothstep(r - 0.014, r + 0.014, length(uv - vec2(-o, 0.0)));
+    const d6b = 1.0 - smoothstep(r - 0.014, r + 0.014, length(uv - vec2(o, 0.0)));
+    const m2 = max(d2a, d2b);
+    const m3 = max(m2, d0);
+    const m4 = max(max(d2a, d4a), max(d4b, d2b));
+    const m5 = max(m4, d0);
+    const m6 = max(m4, max(d6a, d6b));
+    const pr = select(face == 6, m6, select(face == 5, m5, select(face == 4, m4, select(face == 3, m3, select(face == 2, m2, m1)))));
+    const pip = pr * smoothstep(0.88, 0.96, face_flat);
+
+    const ivory = vec3(0.94, 0.91, 0.85);
+    const pip_col = select(face == 1, vec3(0.76, 0.11, 0.11), vec3(0.05, 0.05, 0.06));
+    const albedo = mix(ivory, pip_col, vec3(pip, pip, pip));
+
+    const spot_pos = vec3(0.0, 5.2, 0.3);
+    const l_vec = spot_pos - wp;
+    const dist = length(l_vec);
+    const L = l_vec * (1.0 / max(dist, 0.001));
+    const H = normalize(L + view_dir);
+    const spot_cos = dot(-L, normalize(vec3(0.0, -1.0, -0.05)));
+    const cone = smoothstep(0.66, 0.94, spot_cos);
+    const atten = 1.0 / (1.0 + 0.05 * dist * dist);
+    const li = cone * atten * 3.4;
+
+    const ndl = max(dot(wn, L), 0.0);
+    const spec = pow(max(dot(wn, H), 0.0), mix(64.0, 14.0, pip)) * mix(0.82, 0.14, pip);
+    const fresnel = pow(1.0 - max(dot(wn, view_dir), 0.0), 4.0) * 0.32;
+    const spot_col = vec3(1.0, 0.96, 0.90);
+    const amb = albedo * vec3(0.015, 0.016, 0.025);
+    const rim = vec3(0.60, 0.68, 0.82) * (fresnel * (0.28 + li * 0.55));
+    return amb + (albedo * ndl + spot_col * spec) * spot_col * li + rim;
+}
+
+proc rtx_frag() {
+    const fc = frag_coord();
+    const screen = push_vec4(0);
+    const die_pos = push_vec4(16).xyz;
+    const die_rot = push_vec4(32);
+    const die_vis = screen.z > 0.5;
+
+    const aspect = screen.x / max(screen.y, 1.0);
+    const uv_x = (fc.x / screen.x) * 2.0 - 1.0;
+    const uv_y = 1.0 - (fc.y / screen.y) * 2.0; // flip Vulkan Y-down
+    const fov = 0.41421356; // tan(45 deg / 2)
+
+    const ro = vec3(0.0, 3.1, 6.2);
+    const fwd = normalize(vec3(0.0, 0.55, 0.0) - ro);
+    const right = vec3(1.0, 0.0, 0.0);
+    const up = normalize(cross3(right, fwd));
+    const rd = normalize(fwd + right * (uv_x * fov * aspect) + up * (uv_y * fov));
+
+    // Ray-plane intersection (y = 0)
+    const denom = rd.y;
+    const t_plane = select(denom < -0.0001, -ro.y / denom, -1.0);
+
+    // Ray-die SDF intersection
+    const die_hit = rtx_trace_die(ro, rd, die_pos, die_rot);
+    const t_die = select(die_vis, die_hit.x, -1.0);
+
+    const hit_die = (t_die > 0.0) and ((t_plane < 0.0) or (t_die < t_plane));
+    const hit_plane = (t_plane > 0.0) and (not hit_die);
+
+    // Base dark room background
+    var color = vec3(0.01, 0.01, 0.015);
+
+    if hit_plane {
+        const wp = ro + rd * t_plane;
+        const spot_pos = vec3(0.0, 5.2, 0.3);
+        const l_vec = spot_pos - wp;
+        const dist = length(l_vec);
+        const L = l_vec * (1.0 / max(dist, 0.001));
+        const V = -rd;
+        const H = normalize(L + V);
+        const spot_cos = dot(-L, normalize(vec3(0.0, -1.0, -0.05)));
+        const cone = smoothstep(0.58, 0.96, spot_cos);
+        const atten = 1.0 / (1.0 + 0.055 * dist * dist);
+        const li = cone * atten * 3.1;
+
+        // Real ray-traced shadow ray toward the overhead spotlight!
+        const sh_hit = rtx_trace_die(wp + vec3(0.0, 0.005, 0.0), L, die_pos, die_rot);
+        const in_shadow = die_vis and (sh_hit.x > 0.0) and (sh_hit.x < dist);
+        const shadow = select(in_shadow, 0.14, 1.0);
+
+        // Real ray-traced reflection ray off the black matte plane onto the die!
+        const refl_rd = reflect(rd, vec3(0.0, 1.0, 0.0));
+        const refl_hit = rtx_trace_die(wp + vec3(0.0, 0.005, 0.0), refl_rd, die_pos, die_rot);
+        const has_refl = die_vis and (refl_hit.x > 0.0);
+        const r_wp = wp + refl_rd * max(refl_hit.x, 0.0);
+        const r_lp = q_rot_inv(die_rot, r_wp - die_pos);
+        const r_ln = vec3(refl_hit.y, refl_hit.z, refl_hit.w);
+        const r_wn = q_rot(die_rot, r_ln);
+        const r_col = rtx_shade_die(r_wp, r_lp, r_ln, r_wn, -refl_rd);
+        const refl_fresnel = pow(1.0 - max(dot(vec3(0.0, 1.0, 0.0), V), 0.0), 3.0);
+        const refl_strength = select(has_refl, (0.14 + 0.34 * refl_fresnel) * clamp(1.0 - refl_hit.x * 0.14, 0.0, 1.0), 0.0);
+
+        const edge_fade = 1.0 - smoothstep(12.0, 32.0, length(wp.xz));
+        const albedo = vec3(0.028, 0.029, 0.034);
+        const ndl = max(L.y, 0.0);
+        const spec = pow(max(H.y, 0.0), 14.0) * 0.065;
+        const spot_col = vec3(1.0, 0.96, 0.90);
+        const floor_lit = albedo * vec3(0.015, 0.015, 0.022) + (albedo * ndl + spot_col * spec) * spot_col * (li * shadow * edge_fade);
+        set color = floor_lit + r_col * refl_strength;
+    };
+
+    if hit_die {
+        const wp = ro + rd * t_die;
+        const lp = q_rot_inv(die_rot, wp - die_pos);
+        const ln = vec3(die_hit.y, die_hit.z, die_hit.w);
+        const wn = q_rot(die_rot, ln);
+        set color = rtx_shade_die(wp, lp, ln, wn, -rd);
+    };
+
+    const tm = color / (color + vec3(1.0, 1.0, 1.0));
+    const g = 1.0 / 2.2;
+    const out_rgb = pow(max(tm, vec3(0.0, 0.0, 0.0)), vec3(g, g, g));
+    out_vec4(0, vec4(out_rgb.x, out_rgb.y, out_rgb.z, 1.0));
 }
