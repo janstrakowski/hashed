@@ -55,10 +55,9 @@ proc die_frag() {
     const uv = select(is_y, uv_y, select(is_x, uv_x, uv_z));
     const face_flat = select(is_y, ay, select(is_x, ax, az));
 
-    // Match the exact concave hemispherical dimple geometry & radii of RTX mode
-    const r = 0.088;
+    const r = 0.095;
     const o = 0.24;
-    const m1 = pip_circle(uv, 0.0, 0.0, r * 1.22);
+    const m1 = pip_circle(uv, 0.0, 0.0, r * 1.24);
     const m2 = max(pip_circle(uv, -o, -o, r), pip_circle(uv, o, o, r));
     const m3 = max(m2, pip_circle(uv, 0.0, 0.0, r));
     const m4a = max(pip_circle(uv, -o, -o, r), pip_circle(uv, o, -o, r));
@@ -77,12 +76,10 @@ proc die_frag() {
     const bevel_mask = smoothstep(0.88, 0.96, face_flat);
     const pip = pip_raw * bevel_mask;
 
-    // Shared deep concave dimple palette & cavity occlusion (matches RTX mode)
-    const d_pip = sdf_pips(lp);
-    const rim_ao = mix(1.0, mix(0.65, 0.18, clamp(-d_pip / 0.042, 0.0, 1.0)), pip);
+    // Flat painted glossy jet-black / crimson pips on sharp ivory (matches RTX mode)
     const ivory = vec3(0.94, 0.91, 0.85);
-    const red_pip = vec3(0.56, 0.03, 0.03);
-    const black_pip = vec3(0.006, 0.006, 0.008);
+    const red_pip = vec3(0.58, 0.03, 0.03);
+    const black_pip = vec3(0.005, 0.005, 0.007);
     const pip_col = select(face == 1, red_pip, black_pip);
     const albedo = mix(ivory, pip_col, vec3(pip, pip, pip));
 
@@ -106,16 +103,17 @@ proc die_frag() {
 
     const ndl = max(dot(N, L), 0.0);
     const ndh = max(dot(N, H), 0.0);
-    const spec_pow = mix(96.0, 12.0, pip);
-    const spec_str = mix(0.90, 0.0, pip);
+    // Sharp glossy clearcoat reflection across both ivory and painted black pips
+    const spec_pow = mix(112.0, 144.0, pip);
+    const spec_str = mix(0.88, 0.95, pip);
     const spec = pow(ndh, spec_pow) * spec_str;
-    const fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0) * mix(0.30, 0.0, pip);
+    const fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0) * mix(0.32, 0.42, pip);
 
-    const ambient = albedo * vec3(0.015, 0.016, 0.024) * rim_ao;
+    const ambient = albedo * vec3(0.015, 0.016, 0.024);
     const spot_col = vec3(1.0, 0.96, 0.90);
-    const diff_spec = albedo * (ndl * rim_ao) + spot_col * spec;
+    const diff_spec = albedo * ndl + spot_col * spec;
     const lit = (diff_spec * spot_col) * light_int;
-    const rim = vec3(0.60, 0.68, 0.82) * (fresnel * (0.25 + light_int * 0.50) * rim_ao);
+    const rim = vec3(0.60, 0.68, 0.82) * (fresnel * (0.25 + light_int * 0.50));
     const raw_col = ambient + lit + rim;
     const tm = raw_col / (raw_col + vec3(1.0, 1.0, 1.0));
     const g = 1.0 / 2.2;
@@ -385,59 +383,8 @@ proc sdf_round_box(p: vec3) -> float {
     return length(qm) + inside - r;
 }
 
-proc pip_sphere(uv: vec2, depth: float, cx: float, cy: float, r: float) -> float {
-    const dx = uv.x - cx;
-    const dy = uv.y - cy;
-    // Hemispherical dimple centered slightly outside the face so the bowl is shallow & concave
-    const dz = depth - (r * 0.62);
-    return length(vec3(dx, dy, dz)) - r;
-}
-
-proc sdf_pips(p: vec3) -> float {
-    const ax = abs(p.x);
-    const ay = abs(p.y);
-    const az = abs(p.z);
-    const is_y = (ay >= ax) and (ay >= az);
-    const is_x = (ax >= ay) and (ax >= az);
-
-    const uv_y = select(p.y > 0.0, vec2(p.x, p.z), vec2(p.x, -p.z));
-    const uv_x = select(p.x > 0.0, vec2(-p.z, p.y), vec2(p.z, p.y));
-    const uv_z = select(p.z > 0.0, vec2(p.x, p.y), vec2(-p.x, p.y));
-
-    const face_y = select(p.y > 0.0, 1, 6);
-    const face_x = select(p.x > 0.0, 2, 5);
-    const face_z = select(p.z > 0.0, 3, 4);
-
-    const face = select(is_y, face_y, select(is_x, face_x, face_z));
-    const uv = select(is_y, uv_y, select(is_x, uv_x, uv_z));
-    const depth = 0.5 - select(is_y, ay, select(is_x, ax, az));
-
-    const r = 0.112;
-    const o = 0.24;
-    const d_c = pip_sphere(uv, depth, 0.0, 0.0, r);
-    const d_c1 = pip_sphere(uv, depth, 0.0, 0.0, r * 1.22);
-    const d_bl = pip_sphere(uv, depth, -o, -o, r);
-    const d_tr = pip_sphere(uv, depth, o, o, r);
-    const d_br = pip_sphere(uv, depth, o, -o, r);
-    const d_tl = pip_sphere(uv, depth, -o, o, r);
-    const d_ml = pip_sphere(uv, depth, -o, 0.0, r);
-    const d_mr = pip_sphere(uv, depth, o, 0.0, r);
-
-    const d2 = min(d_bl, d_tr);
-    const d3 = min(d2, d_c);
-    const d4 = min(d2, min(d_br, d_tl));
-    const d5 = min(d4, d_c);
-    const d6 = min(d4, min(d_ml, d_mr));
-    return select(face == 6, d6, select(face == 5, d5, select(face == 4, d4, select(face == 3, d3, select(face == 2, d2, d_c1)))));
-}
-
 proc sdf_die(p: vec3) -> float {
-    // Smooth subtraction carves a filleted concave rim with zero sharp-lip stippling
-    const d_box = sdf_round_box(p);
-    const d_pip = -sdf_pips(p);
-    const k = 0.010;
-    const h = clamp(0.5 - 0.5 * (d_box - d_pip) / k, 0.0, 1.0);
-    return mix(d_box, d_pip, h) + k * h * (1.0 - h);
+    return sdf_round_box(p);
 }
 
 proc sdf_die_normal(p: vec3) -> vec3 {
@@ -456,15 +403,14 @@ proc rtx_trace_die(ro: vec3, rd: vec3, die_pos: vec3, die_rot: vec4) -> vec4 {
     var hit_t = -1.0;
     var i = 0;
     loop {
-        if i >= 64 { break; };
+        if i >= 48 { break; };
         const p = lro + lrd * t;
         const d = sdf_die(p);
-        if d < 0.0004 {
+        if d < 0.0005 {
             set hit_t = t;
             break;
         };
-        // Slight under-step near carved dimples eliminates concentric banding
-        set t = t + d * 0.92;
+        set t = t + d;
         if t > 22.0 { break; };
         set i = i + 1;
     };
@@ -473,33 +419,48 @@ proc rtx_trace_die(ro: vec3, rd: vec3, die_pos: vec3, die_rot: vec4) -> vec4 {
     return vec4(hit_t, ln.x, ln.y, ln.z);
 }
 
+proc rtx_pip(uv: vec2, cx: float, cy: float, r: float) -> float {
+    return 1.0 - smoothstep(r - 0.0035, r + 0.0035, length(uv - vec2(cx, cy)));
+}
+
 proc rtx_shade_die(wp: vec3, lp: vec3, ln: vec3, wn: vec3, view_dir: vec3) -> vec3 {
-    // Determine face from local POSITION (not curved concave normal!)
-    const apx = abs(lp.x);
-    const apy = abs(lp.y);
-    const apz = abs(lp.z);
-    const is_y = (apy >= apx) and (apy >= apz);
-    const is_x = (apx >= apy) and (apx >= apz);
-    const face_y = select(lp.y > 0.0, 1, 6);
-    const face_x = select(lp.x > 0.0, 2, 5);
-    const face_z = select(lp.z > 0.0, 3, 4);
+    const ax = abs(ln.x);
+    const ay = abs(ln.y);
+    const az = abs(ln.z);
+    const is_y = (ay >= ax) and (ay >= az);
+    const is_x = (ax >= ay) and (ax >= az);
+    const face_y = select(ln.y > 0.0, 1, 6);
+    const uv_y = select(ln.y > 0.0, vec2(lp.x, lp.z), vec2(lp.x, -lp.z));
+    const face_x = select(ln.x > 0.0, 2, 5);
+    const uv_x = select(ln.x > 0.0, vec2(-lp.z, lp.y), vec2(lp.z, lp.y));
+    const face_z = select(ln.z > 0.0, 3, 4);
+    const uv_z = select(ln.z > 0.0, vec2(lp.x, lp.y), vec2(-lp.x, lp.y));
     const face = select(is_y, face_y, select(is_x, face_x, face_z));
+    const uv = select(is_y, uv_y, select(is_x, uv_x, uv_z));
+    const face_flat = select(is_y, ay, select(is_x, ax, az));
 
-    // Exact carved dimple mask: covers the entire filleted rim cleanly with zero white stipple
-    const d_pip = sdf_pips(lp);
-    const face_coord = select(is_y, apy, select(is_x, apx, apz));
-    const recess = 0.5 - face_coord;
-    const on_sphere = 1.0 - smoothstep(0.0020, 0.0065, d_pip);
-    const below_face = smoothstep(0.00005, 0.0008, recess);
-    const pip = on_sphere * below_face;
+    const r = 0.095;
+    const o = 0.24;
+    const m1 = rtx_pip(uv, 0.0, 0.0, r * 1.24);
+    const d2a = rtx_pip(uv, -o, -o, r);
+    const d2b = rtx_pip(uv, o, o, r);
+    const d4a = rtx_pip(uv, o, -o, r);
+    const d4b = rtx_pip(uv, -o, o, r);
+    const d0 = rtx_pip(uv, 0.0, 0.0, r);
+    const d6a = rtx_pip(uv, -o, 0.0, r);
+    const d6b = rtx_pip(uv, o, 0.0, r);
+    const m2 = max(d2a, d2b);
+    const m3 = max(m2, d0);
+    const m4 = max(max(d2a, d4a), max(d4b, d2b));
+    const m5 = max(m4, d0);
+    const m6 = max(m4, max(d6a, d6b));
+    const pr = select(face == 6, m6, select(face == 5, m5, select(face == 4, m4, select(face == 3, m3, select(face == 2, m2, m1)))));
+    const pip = pr * smoothstep(0.88, 0.96, face_flat);
 
-    // Deep cavity ambient occlusion darkens the carved bowl cleanly without banding
-    const cavity_depth = clamp(recess / 0.042, 0.0, 1.0);
-    const cavity_ao = mix(1.0, mix(0.65, 0.18, cavity_depth), pip);
-
+    // Flat painted glossy jet-black / crimson pips on sharp ivory
     const ivory = vec3(0.94, 0.91, 0.85);
-    const red_pip = vec3(0.56, 0.03, 0.03);
-    const black_pip = vec3(0.006, 0.006, 0.008);
+    const red_pip = vec3(0.58, 0.03, 0.03);
+    const black_pip = vec3(0.005, 0.005, 0.007);
     const pip_col = select(face == 1, red_pip, black_pip);
     const albedo = mix(ivory, pip_col, vec3(pip, pip, pip));
 
@@ -514,15 +475,15 @@ proc rtx_shade_die(wp: vec3, lp: vec3, ln: vec3, wn: vec3, view_dir: vec3) -> ve
     const li = cone * atten * 3.5;
 
     const ndl = max(dot(wn, L), 0.0);
-    // Glossy ivory surface, completely matte light-absorbing ink inside carved dimples
-    const spec_pow = mix(96.0, 12.0, pip);
-    const spec_str = mix(0.90, 0.0, pip);
+    // Sharp glossy clearcoat reflection across both ivory and painted black pips
+    const spec_pow = mix(112.0, 144.0, pip);
+    const spec_str = mix(0.88, 0.95, pip);
     const spec = pow(max(dot(wn, H), 0.0), spec_pow) * spec_str;
-    const fresnel = pow(1.0 - max(dot(wn, view_dir), 0.0), 4.0) * mix(0.30, 0.0, pip);
+    const fresnel = pow(1.0 - max(dot(wn, view_dir), 0.0), 4.0) * mix(0.32, 0.42, pip);
     const spot_col = vec3(1.0, 0.96, 0.90);
-    const amb = albedo * vec3(0.015, 0.016, 0.024) * cavity_ao;
-    const rim = vec3(0.60, 0.68, 0.82) * (fresnel * (0.25 + li * 0.50) * cavity_ao);
-    return amb + (albedo * (ndl * cavity_ao) + spot_col * spec) * spot_col * li + rim;
+    const amb = albedo * vec3(0.015, 0.016, 0.024);
+    const rim = vec3(0.60, 0.68, 0.82) * (fresnel * (0.25 + li * 0.50));
+    return amb + (albedo * ndl + spot_col * spec) * spot_col * li + rim;
 }
 
 proc rtx_sample(fc_x: float, fc_y: float, screen: vec4, die_pos: vec3, die_rot: vec4, die_vis: bool) -> vec3 {
