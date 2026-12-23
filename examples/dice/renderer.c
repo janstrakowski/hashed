@@ -258,6 +258,8 @@ static bool g_running = true;
 static bool g_configured = false;
 static bool g_resized = false;
 static uint32_t g_width = 1280, g_height = 720;
+static double g_pointer_x = 0.0, g_pointer_y = 0.0;
+static bool g_rtx = false;
 
 static void xdg_wm_base_ping(void *data, struct xdg_wm_base *wm, uint32_t serial) {
     (void)data; xdg_wm_base_pong(wm, serial);
@@ -292,13 +294,25 @@ static void pointer_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_s
     (void)d; (void)p; (void)s; (void)sf;
 }
 static void pointer_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t sx, wl_fixed_t sy) {
-    (void)d; (void)p; (void)t; (void)sx; (void)sy;
+    (void)d; (void)p; (void)t;
+    g_pointer_x = wl_fixed_to_double(sx);
+    g_pointer_y = wl_fixed_to_double(sy);
 }
 static void pointer_button(void *d, struct wl_pointer *p, uint32_t s, uint32_t t, uint32_t button, uint32_t state) {
     (void)d; (void)p; (void)s; (void)t;
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
-        if (button == 0x110) dice_throw();      // BTN_LEFT
-        else if (button == 0x111) dice_reset(); // BTN_RIGHT
+        if (button == 0x110) { // BTN_LEFT
+            double btn_x = (double)g_width - 136.0;
+            double btn_y = 54.0;
+            if (g_pointer_x >= btn_x && g_pointer_x <= btn_x + 112.0 &&
+                g_pointer_y >= btn_y && g_pointer_y <= btn_y + 26.0) {
+                g_rtx = !g_rtx;
+            } else {
+                dice_throw();
+            }
+        } else if (button == 0x111) {
+            dice_reset(); // BTN_RIGHT
+        }
     }
 }
 static void pointer_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) {
@@ -739,12 +753,14 @@ int hashed_dice_run(void) {
     VkShaderModule plane_fs = load_shader(dev, "examples/dice/plane.frag.spv");
     VkShaderModule hud_vs = load_shader(dev, "examples/dice/hud.vert.spv");
     VkShaderModule hud_fs = load_shader(dev, "examples/dice/hud.frag.spv");
-    if (!die_vs || !die_fs || !plane_vs || !plane_fs || !hud_vs || !hud_fs) return 1;
+    VkShaderModule rtx_fs = load_shader(dev, "examples/dice/rtx.frag.spv");
+    if (!die_vs || !die_fs || !plane_vs || !plane_fs || !hud_vs || !hud_fs || !rtx_fs) return 1;
 
     VkPipeline die_pipe = make_pipeline(dev, rp, layout, die_vs, die_fs, msaa_samples, true, true, true, false, VK_CULL_MODE_BACK_BIT);
     VkPipeline refl_pipe = make_pipeline(dev, rp, layout, die_vs, die_fs, msaa_samples, true, false, false, true, VK_CULL_MODE_FRONT_BIT);
     VkPipeline plane_pipe = make_pipeline(dev, rp, layout, plane_vs, plane_fs, msaa_samples, true, true, true, true, VK_CULL_MODE_NONE);
     VkPipeline hud_pipe = make_pipeline(dev, rp, layout, hud_vs, hud_fs, msaa_samples, false, false, false, true, VK_CULL_MODE_NONE);
+    VkPipeline rtx_pipe = make_pipeline(dev, rp, layout, hud_vs, rtx_fs, msaa_samples, false, false, false, false, VK_CULL_MODE_NONE);
 
     // Meshes
     Vertex *die_verts = NULL; uint32_t die_vc = 0, *die_inds = NULL, die_ic = 0;
@@ -911,38 +927,50 @@ int hashed_dice_run(void) {
         mirror_y.m[5] = -1.0f;
         Mat4 refl_model = mat4_mul(mirror_y, die_model);
 
-        // 1. Planar mirrored-die reflection (under the matte black plane)
-        if (die_visible) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, refl_pipe);
-            vkCmdBindVertexBuffers(cmd, 0, 1, &die_vb, &off0);
-            vkCmdBindIndexBuffer(cmd, die_ib, 0, VK_INDEX_TYPE_UINT32);
-            PushData pc_refl = { mat4_mul(vp, refl_model), refl_model, { 1.0f, 1.0f, 0.0f, 0.0f } };
-            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc_refl), &pc_refl);
-            vkCmdDrawIndexed(cmd, die_ic, 1, 0, 0, 0);
+        if (g_rtx) {
+            // RTX mode: real-time SDF ray-traced rounded die + shadow rays + plane reflection rays
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rtx_pipe);
+            float rtx_push[12] = {
+                (float)extent.width, (float)extent.height, die_visible ? 1.0f : 0.0f, 0.0f,
+                g_dice.pos.x, g_dice.pos.y, g_dice.pos.z, 0.0f,
+                g_dice.rot.x, g_dice.rot.y, g_dice.rot.z, g_dice.rot.w,
+            };
+            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(rtx_push), rtx_push);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+        } else {
+            // 1. Planar mirrored-die reflection (under the matte black plane)
+            if (die_visible) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, refl_pipe);
+                vkCmdBindVertexBuffers(cmd, 0, 1, &die_vb, &off0);
+                vkCmdBindIndexBuffer(cmd, die_ib, 0, VK_INDEX_TYPE_UINT32);
+                PushData pc_refl = { mat4_mul(vp, refl_model), refl_model, { 1.0f, 1.0f, 0.0f, 0.0f } };
+                vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc_refl), &pc_refl);
+                vkCmdDrawIndexed(cmd, die_ic, 1, 0, 0, 0);
+            }
+
+            // 2. Black matte slightly reflective plane with overhead spotlight + contact shadow
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, plane_pipe);
+            vkCmdBindVertexBuffers(cmd, 0, 1, &plane_vb, &off0);
+            vkCmdBindIndexBuffer(cmd, plane_ib, 0, VK_INDEX_TYPE_UINT32);
+            Mat4 plane_model = mat4_ident();
+            PushData pc_plane = { mat4_mul(vp, plane_model), plane_model, { g_dice.pos.x, g_dice.pos.y, g_dice.pos.z, die_visible ? 1.0f : 0.0f } };
+            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc_plane), &pc_plane);
+            vkCmdDrawIndexed(cmd, 6, 1, 0, 0, 0);
+
+            // 3. Rounded-corner 6-sided die
+            if (die_visible) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, die_pipe);
+                vkCmdBindVertexBuffers(cmd, 0, 1, &die_vb, &off0);
+                vkCmdBindIndexBuffer(cmd, die_ib, 0, VK_INDEX_TYPE_UINT32);
+                PushData pc_die = { mat4_mul(vp, die_model), die_model, { 0.0f, 1.0f, 0.0f, 0.0f } };
+                vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc_die), &pc_die);
+                vkCmdDrawIndexed(cmd, die_ic, 1, 0, 0, 0);
+            }
         }
 
-        // 2. Black matte slightly reflective plane with overhead spotlight + contact shadow
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, plane_pipe);
-        vkCmdBindVertexBuffers(cmd, 0, 1, &plane_vb, &off0);
-        vkCmdBindIndexBuffer(cmd, plane_ib, 0, VK_INDEX_TYPE_UINT32);
-        Mat4 plane_model = mat4_ident();
-        PushData pc_plane = { mat4_mul(vp, plane_model), plane_model, { g_dice.pos.x, g_dice.pos.y, g_dice.pos.z, die_visible ? 1.0f : 0.0f } };
-        vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc_plane), &pc_plane);
-        vkCmdDrawIndexed(cmd, 6, 1, 0, 0, 0);
-
-        // 3. Rounded-corner 6-sided die
-        if (die_visible) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, die_pipe);
-            vkCmdBindVertexBuffers(cmd, 0, 1, &die_vb, &off0);
-            vkCmdBindIndexBuffer(cmd, die_ib, 0, VK_INDEX_TYPE_UINT32);
-            PushData pc_die = { mat4_mul(vp, die_model), die_model, { 0.0f, 1.0f, 0.0f, 0.0f } };
-            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc_die), &pc_die);
-            vkCmdDrawIndexed(cmd, die_ic, 1, 0, 0, 0);
-        }
-
-        // 4. Two-line bitmap HUD text overlay + FPS counter (offset 0 matches HudPush)
+        // 4. Two-line bitmap HUD text overlay + FPS counter + RTX toggle button
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hud_pipe);
-        float hud_push[4] = { (float)extent.width, (float)extent.height, g_fps, 0.0f };
+        float hud_push[4] = { (float)extent.width, (float)extent.height, g_fps, g_rtx ? 1.0f : 0.0f };
         vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(hud_push), hud_push);
         vkCmdDraw(cmd, 3, 1, 0, 0);
 
@@ -977,10 +1005,10 @@ int hashed_dice_run(void) {
     vkDestroyBuffer(dev, plane_vb, NULL); vkFreeMemory(dev, plane_vm, NULL);
     vkDestroyBuffer(dev, plane_ib, NULL); vkFreeMemory(dev, plane_im, NULL);
     vkDestroyPipeline(dev, die_pipe, NULL); vkDestroyPipeline(dev, refl_pipe, NULL);
-    vkDestroyPipeline(dev, plane_pipe, NULL); vkDestroyPipeline(dev, hud_pipe, NULL);
+    vkDestroyPipeline(dev, plane_pipe, NULL); vkDestroyPipeline(dev, hud_pipe, NULL); vkDestroyPipeline(dev, rtx_pipe, NULL);
     vkDestroyShaderModule(dev, die_vs, NULL); vkDestroyShaderModule(dev, die_fs, NULL);
     vkDestroyShaderModule(dev, plane_vs, NULL); vkDestroyShaderModule(dev, plane_fs, NULL);
-    vkDestroyShaderModule(dev, hud_vs, NULL); vkDestroyShaderModule(dev, hud_fs, NULL);
+    vkDestroyShaderModule(dev, hud_vs, NULL); vkDestroyShaderModule(dev, hud_fs, NULL); vkDestroyShaderModule(dev, rtx_fs, NULL);
     vkDestroyPipelineLayout(dev, layout, NULL);
     for (uint32_t i = 0; i < sc_count; i++) { vkDestroyFramebuffer(dev, fbs[i], NULL); vkDestroyImageView(dev, sc_views[i], NULL); }
     vkDestroyRenderPass(dev, rp, NULL);
