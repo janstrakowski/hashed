@@ -1,0 +1,420 @@
+// Vulkan bindings for Hashed (Linux amd64).
+// Links directly against libvulkan.so.1 using Hashed's `link` construct.
+
+link "libvulkan.so.1";
+
+// Core API version helpers
+const VK_API_VERSION_1_0 = 4194304;
+const VK_API_VERSION_1_1 = 4198400;
+const VK_API_VERSION_1_2 = 4202496;
+const VK_API_VERSION_1_3 = 4206592;
+
+proc VK_MAKE_API_VERSION(variant: int, major: int, minor: int, patch: int) -> int {
+    return (variant * 536870912) or (major * 4194304) or (minor * 4096) or patch;
+}
+
+// VkResult codes
+const VK_SUCCESS = 0;
+const VK_NOT_READY = 1;
+const VK_TIMEOUT = 2;
+const VK_EVENT_SET = 3;
+const VK_EVENT_RESET = 4;
+const VK_INCOMPLETE = 5;
+const VK_ERROR_OUT_OF_HOST_MEMORY = -1;
+const VK_ERROR_OUT_OF_DEVICE_MEMORY = -2;
+const VK_ERROR_INITIALIZATION_FAILED = -3;
+const VK_ERROR_DEVICE_LOST = -4;
+const VK_ERROR_MEMORY_MAP_FAILED = -5;
+const VK_ERROR_LAYER_NOT_PRESENT = -6;
+const VK_ERROR_EXTENSION_NOT_PRESENT = -7;
+const VK_ERROR_FEATURE_NOT_PRESENT = -8;
+const VK_ERROR_INCOMPATIBLE_DRIVER = -9;
+const VK_ERROR_TOO_MANY_OBJECTS = -10;
+const VK_ERROR_FORMAT_NOT_SUPPORTED = -11;
+const VK_ERROR_FRAGMENTED_POOL = -12;
+const VK_ERROR_UNKNOWN = -13;
+
+// VkStructureType (core)
+const VK_STRUCTURE_TYPE_APPLICATION_INFO = 0;
+const VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO = 1;
+const VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO = 2;
+const VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO = 3;
+const VK_STRUCTURE_TYPE_SUBMIT_INFO = 4;
+const VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO = 5;
+const VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE = 6;
+const VK_STRUCTURE_TYPE_BIND_SPARSE_INFO = 7;
+const VK_STRUCTURE_TYPE_FENCE_CREATE_INFO = 8;
+const VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO = 9;
+const VK_STRUCTURE_TYPE_EVENT_CREATE_INFO = 10;
+const VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO = 11;
+const VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO = 12;
+const VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO = 13;
+const VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO = 14;
+const VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO = 15;
+const VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO = 16;
+const VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO = 17;
+const VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO = 18;
+const VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO = 19;
+const VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO = 20;
+const VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO = 21;
+const VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO = 22;
+const VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO = 23;
+const VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO = 24;
+const VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO = 25;
+const VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO = 26;
+const VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO = 27;
+const VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO = 28;
+const VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO = 29;
+const VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO = 30;
+const VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO = 31;
+const VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO = 32;
+const VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO = 33;
+const VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO = 34;
+const VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET = 35;
+const VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET = 36;
+const VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO = 37;
+const VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO = 38;
+const VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO = 39;
+const VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO = 40;
+const VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO = 41;
+const VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO = 42;
+const VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO = 43;
+const VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER = 44;
+const VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER = 45;
+const VK_STRUCTURE_TYPE_MEMORY_BARRIER = 46;
+const VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR = 1000001000;
+const VK_STRUCTURE_TYPE_PRESENT_INFO_KHR = 1000001001;
+
+// VkQueueFlagBits
+const VK_QUEUE_GRAPHICS_BIT = 1;
+const VK_QUEUE_COMPUTE_BIT = 2;
+const VK_QUEUE_TRANSFER_BIT = 4;
+const VK_QUEUE_SPARSE_BINDING_BIT = 8;
+
+// VkMemoryPropertyFlagBits
+const VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT = 1;
+const VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT = 2;
+const VK_MEMORY_PROPERTY_HOST_COHERENT_BIT = 4;
+const VK_MEMORY_PROPERTY_HOST_CACHED_BIT = 8;
+
+// VkBufferUsageFlagBits
+const VK_BUFFER_USAGE_TRANSFER_SRC_BIT = 1;
+const VK_BUFFER_USAGE_TRANSFER_DST_BIT = 2;
+const VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT = 16;
+const VK_BUFFER_USAGE_STORAGE_BUFFER_BIT = 32;
+const VK_BUFFER_USAGE_INDEX_BUFFER_BIT = 64;
+const VK_BUFFER_USAGE_VERTEX_BUFFER_BIT = 128;
+
+// VkShaderStageFlagBits
+const VK_SHADER_STAGE_VERTEX_BIT = 1;
+const VK_SHADER_STAGE_FRAGMENT_BIT = 16;
+const VK_SHADER_STAGE_COMPUTE_BIT = 32;
+const VK_SHADER_STAGE_ALL_GRAPHICS = 31;
+const VK_SHADER_STAGE_ALL = 2147483647;
+
+// VkDescriptorType
+const VK_DESCRIPTOR_TYPE_SAMPLER = 0;
+const VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER = 1;
+const VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE = 2;
+const VK_DESCRIPTOR_TYPE_STORAGE_IMAGE = 3;
+const VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER = 4;
+const VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER = 5;
+const VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER = 6;
+const VK_DESCRIPTOR_TYPE_STORAGE_BUFFER = 7;
+
+// VkPipelineBindPoint
+const VK_PIPELINE_BIND_POINT_GRAPHICS = 0;
+const VK_PIPELINE_BIND_POINT_COMPUTE = 1;
+
+// VkCommandBufferLevel / Usage
+const VK_COMMAND_BUFFER_LEVEL_PRIMARY = 0;
+const VK_COMMAND_BUFFER_LEVEL_SECONDARY = 1;
+const VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT = 1;
+
+// Dynamic loader handle & helpers
+const vk_lib = dynlib_open("libvulkan.so.1");
+
+proc vk_load(name: string) -> int {
+    return dynlib_sym(vk_lib, name);
+}
+
+// All exported libvulkan.so.1 entry points
+
+const vkAcquireNextImage2KHR = dynlib_sym(vk_lib, "vkAcquireNextImage2KHR");
+const vkAcquireNextImageKHR = dynlib_sym(vk_lib, "vkAcquireNextImageKHR");
+const vkAllocateCommandBuffers = dynlib_sym(vk_lib, "vkAllocateCommandBuffers");
+const vkAllocateDescriptorSets = dynlib_sym(vk_lib, "vkAllocateDescriptorSets");
+const vkAllocateMemory = dynlib_sym(vk_lib, "vkAllocateMemory");
+const vkBeginCommandBuffer = dynlib_sym(vk_lib, "vkBeginCommandBuffer");
+const vkBindBufferMemory = dynlib_sym(vk_lib, "vkBindBufferMemory");
+const vkBindBufferMemory2 = dynlib_sym(vk_lib, "vkBindBufferMemory2");
+const vkBindImageMemory = dynlib_sym(vk_lib, "vkBindImageMemory");
+const vkBindImageMemory2 = dynlib_sym(vk_lib, "vkBindImageMemory2");
+const vkCmdBeginQuery = dynlib_sym(vk_lib, "vkCmdBeginQuery");
+const vkCmdBeginRendering = dynlib_sym(vk_lib, "vkCmdBeginRendering");
+const vkCmdBeginRenderPass = dynlib_sym(vk_lib, "vkCmdBeginRenderPass");
+const vkCmdBeginRenderPass2 = dynlib_sym(vk_lib, "vkCmdBeginRenderPass2");
+const vkCmdBindDescriptorSets = dynlib_sym(vk_lib, "vkCmdBindDescriptorSets");
+const vkCmdBindDescriptorSets2 = dynlib_sym(vk_lib, "vkCmdBindDescriptorSets2");
+const vkCmdBindIndexBuffer = dynlib_sym(vk_lib, "vkCmdBindIndexBuffer");
+const vkCmdBindIndexBuffer2 = dynlib_sym(vk_lib, "vkCmdBindIndexBuffer2");
+const vkCmdBindPipeline = dynlib_sym(vk_lib, "vkCmdBindPipeline");
+const vkCmdBindVertexBuffers = dynlib_sym(vk_lib, "vkCmdBindVertexBuffers");
+const vkCmdBindVertexBuffers2 = dynlib_sym(vk_lib, "vkCmdBindVertexBuffers2");
+const vkCmdBlitImage = dynlib_sym(vk_lib, "vkCmdBlitImage");
+const vkCmdBlitImage2 = dynlib_sym(vk_lib, "vkCmdBlitImage2");
+const vkCmdClearAttachments = dynlib_sym(vk_lib, "vkCmdClearAttachments");
+const vkCmdClearColorImage = dynlib_sym(vk_lib, "vkCmdClearColorImage");
+const vkCmdClearDepthStencilImage = dynlib_sym(vk_lib, "vkCmdClearDepthStencilImage");
+const vkCmdCopyBuffer = dynlib_sym(vk_lib, "vkCmdCopyBuffer");
+const vkCmdCopyBuffer2 = dynlib_sym(vk_lib, "vkCmdCopyBuffer2");
+const vkCmdCopyBufferToImage = dynlib_sym(vk_lib, "vkCmdCopyBufferToImage");
+const vkCmdCopyBufferToImage2 = dynlib_sym(vk_lib, "vkCmdCopyBufferToImage2");
+const vkCmdCopyImage = dynlib_sym(vk_lib, "vkCmdCopyImage");
+const vkCmdCopyImage2 = dynlib_sym(vk_lib, "vkCmdCopyImage2");
+const vkCmdCopyImageToBuffer = dynlib_sym(vk_lib, "vkCmdCopyImageToBuffer");
+const vkCmdCopyImageToBuffer2 = dynlib_sym(vk_lib, "vkCmdCopyImageToBuffer2");
+const vkCmdCopyQueryPoolResults = dynlib_sym(vk_lib, "vkCmdCopyQueryPoolResults");
+const vkCmdDispatch = dynlib_sym(vk_lib, "vkCmdDispatch");
+const vkCmdDispatchBase = dynlib_sym(vk_lib, "vkCmdDispatchBase");
+const vkCmdDispatchIndirect = dynlib_sym(vk_lib, "vkCmdDispatchIndirect");
+const vkCmdDraw = dynlib_sym(vk_lib, "vkCmdDraw");
+const vkCmdDrawIndexed = dynlib_sym(vk_lib, "vkCmdDrawIndexed");
+const vkCmdDrawIndexedIndirect = dynlib_sym(vk_lib, "vkCmdDrawIndexedIndirect");
+const vkCmdDrawIndexedIndirectCount = dynlib_sym(vk_lib, "vkCmdDrawIndexedIndirectCount");
+const vkCmdDrawIndirect = dynlib_sym(vk_lib, "vkCmdDrawIndirect");
+const vkCmdDrawIndirectCount = dynlib_sym(vk_lib, "vkCmdDrawIndirectCount");
+const vkCmdEndQuery = dynlib_sym(vk_lib, "vkCmdEndQuery");
+const vkCmdEndRendering = dynlib_sym(vk_lib, "vkCmdEndRendering");
+const vkCmdEndRenderPass = dynlib_sym(vk_lib, "vkCmdEndRenderPass");
+const vkCmdEndRenderPass2 = dynlib_sym(vk_lib, "vkCmdEndRenderPass2");
+const vkCmdExecuteCommands = dynlib_sym(vk_lib, "vkCmdExecuteCommands");
+const vkCmdFillBuffer = dynlib_sym(vk_lib, "vkCmdFillBuffer");
+const vkCmdNextSubpass = dynlib_sym(vk_lib, "vkCmdNextSubpass");
+const vkCmdNextSubpass2 = dynlib_sym(vk_lib, "vkCmdNextSubpass2");
+const vkCmdPipelineBarrier = dynlib_sym(vk_lib, "vkCmdPipelineBarrier");
+const vkCmdPipelineBarrier2 = dynlib_sym(vk_lib, "vkCmdPipelineBarrier2");
+const vkCmdPushConstants = dynlib_sym(vk_lib, "vkCmdPushConstants");
+const vkCmdPushConstants2 = dynlib_sym(vk_lib, "vkCmdPushConstants2");
+const vkCmdPushDescriptorSet = dynlib_sym(vk_lib, "vkCmdPushDescriptorSet");
+const vkCmdPushDescriptorSet2 = dynlib_sym(vk_lib, "vkCmdPushDescriptorSet2");
+const vkCmdPushDescriptorSetWithTemplate = dynlib_sym(vk_lib, "vkCmdPushDescriptorSetWithTemplate");
+const vkCmdPushDescriptorSetWithTemplate2 = dynlib_sym(vk_lib, "vkCmdPushDescriptorSetWithTemplate2");
+const vkCmdResetEvent = dynlib_sym(vk_lib, "vkCmdResetEvent");
+const vkCmdResetEvent2 = dynlib_sym(vk_lib, "vkCmdResetEvent2");
+const vkCmdResetQueryPool = dynlib_sym(vk_lib, "vkCmdResetQueryPool");
+const vkCmdResolveImage = dynlib_sym(vk_lib, "vkCmdResolveImage");
+const vkCmdResolveImage2 = dynlib_sym(vk_lib, "vkCmdResolveImage2");
+const vkCmdSetBlendConstants = dynlib_sym(vk_lib, "vkCmdSetBlendConstants");
+const vkCmdSetCullMode = dynlib_sym(vk_lib, "vkCmdSetCullMode");
+const vkCmdSetDepthBias = dynlib_sym(vk_lib, "vkCmdSetDepthBias");
+const vkCmdSetDepthBiasEnable = dynlib_sym(vk_lib, "vkCmdSetDepthBiasEnable");
+const vkCmdSetDepthBounds = dynlib_sym(vk_lib, "vkCmdSetDepthBounds");
+const vkCmdSetDepthBoundsTestEnable = dynlib_sym(vk_lib, "vkCmdSetDepthBoundsTestEnable");
+const vkCmdSetDepthCompareOp = dynlib_sym(vk_lib, "vkCmdSetDepthCompareOp");
+const vkCmdSetDepthTestEnable = dynlib_sym(vk_lib, "vkCmdSetDepthTestEnable");
+const vkCmdSetDepthWriteEnable = dynlib_sym(vk_lib, "vkCmdSetDepthWriteEnable");
+const vkCmdSetDeviceMask = dynlib_sym(vk_lib, "vkCmdSetDeviceMask");
+const vkCmdSetEvent = dynlib_sym(vk_lib, "vkCmdSetEvent");
+const vkCmdSetEvent2 = dynlib_sym(vk_lib, "vkCmdSetEvent2");
+const vkCmdSetFrontFace = dynlib_sym(vk_lib, "vkCmdSetFrontFace");
+const vkCmdSetLineStipple = dynlib_sym(vk_lib, "vkCmdSetLineStipple");
+const vkCmdSetLineWidth = dynlib_sym(vk_lib, "vkCmdSetLineWidth");
+const vkCmdSetPrimitiveRestartEnable = dynlib_sym(vk_lib, "vkCmdSetPrimitiveRestartEnable");
+const vkCmdSetPrimitiveTopology = dynlib_sym(vk_lib, "vkCmdSetPrimitiveTopology");
+const vkCmdSetRasterizerDiscardEnable = dynlib_sym(vk_lib, "vkCmdSetRasterizerDiscardEnable");
+const vkCmdSetRenderingAttachmentLocations = dynlib_sym(vk_lib, "vkCmdSetRenderingAttachmentLocations");
+const vkCmdSetRenderingInputAttachmentIndices = dynlib_sym(vk_lib, "vkCmdSetRenderingInputAttachmentIndices");
+const vkCmdSetScissor = dynlib_sym(vk_lib, "vkCmdSetScissor");
+const vkCmdSetScissorWithCount = dynlib_sym(vk_lib, "vkCmdSetScissorWithCount");
+const vkCmdSetStencilCompareMask = dynlib_sym(vk_lib, "vkCmdSetStencilCompareMask");
+const vkCmdSetStencilOp = dynlib_sym(vk_lib, "vkCmdSetStencilOp");
+const vkCmdSetStencilReference = dynlib_sym(vk_lib, "vkCmdSetStencilReference");
+const vkCmdSetStencilTestEnable = dynlib_sym(vk_lib, "vkCmdSetStencilTestEnable");
+const vkCmdSetStencilWriteMask = dynlib_sym(vk_lib, "vkCmdSetStencilWriteMask");
+const vkCmdSetViewport = dynlib_sym(vk_lib, "vkCmdSetViewport");
+const vkCmdSetViewportWithCount = dynlib_sym(vk_lib, "vkCmdSetViewportWithCount");
+const vkCmdUpdateBuffer = dynlib_sym(vk_lib, "vkCmdUpdateBuffer");
+const vkCmdWaitEvents = dynlib_sym(vk_lib, "vkCmdWaitEvents");
+const vkCmdWaitEvents2 = dynlib_sym(vk_lib, "vkCmdWaitEvents2");
+const vkCmdWriteTimestamp = dynlib_sym(vk_lib, "vkCmdWriteTimestamp");
+const vkCmdWriteTimestamp2 = dynlib_sym(vk_lib, "vkCmdWriteTimestamp2");
+const vkCopyImageToImage = dynlib_sym(vk_lib, "vkCopyImageToImage");
+const vkCopyImageToMemory = dynlib_sym(vk_lib, "vkCopyImageToMemory");
+const vkCopyMemoryToImage = dynlib_sym(vk_lib, "vkCopyMemoryToImage");
+const vkCreateBuffer = dynlib_sym(vk_lib, "vkCreateBuffer");
+const vkCreateBufferView = dynlib_sym(vk_lib, "vkCreateBufferView");
+const vkCreateCommandPool = dynlib_sym(vk_lib, "vkCreateCommandPool");
+const vkCreateComputePipelines = dynlib_sym(vk_lib, "vkCreateComputePipelines");
+const vkCreateDescriptorPool = dynlib_sym(vk_lib, "vkCreateDescriptorPool");
+const vkCreateDescriptorSetLayout = dynlib_sym(vk_lib, "vkCreateDescriptorSetLayout");
+const vkCreateDescriptorUpdateTemplate = dynlib_sym(vk_lib, "vkCreateDescriptorUpdateTemplate");
+const vkCreateDevice = dynlib_sym(vk_lib, "vkCreateDevice");
+const vkCreateDisplayModeKHR = dynlib_sym(vk_lib, "vkCreateDisplayModeKHR");
+const vkCreateDisplayPlaneSurfaceKHR = dynlib_sym(vk_lib, "vkCreateDisplayPlaneSurfaceKHR");
+const vkCreateEvent = dynlib_sym(vk_lib, "vkCreateEvent");
+const vkCreateFence = dynlib_sym(vk_lib, "vkCreateFence");
+const vkCreateFramebuffer = dynlib_sym(vk_lib, "vkCreateFramebuffer");
+const vkCreateGraphicsPipelines = dynlib_sym(vk_lib, "vkCreateGraphicsPipelines");
+const vkCreateHeadlessSurfaceEXT = dynlib_sym(vk_lib, "vkCreateHeadlessSurfaceEXT");
+const vkCreateImage = dynlib_sym(vk_lib, "vkCreateImage");
+const vkCreateImageView = dynlib_sym(vk_lib, "vkCreateImageView");
+const vkCreateInstance = dynlib_sym(vk_lib, "vkCreateInstance");
+const vkCreatePipelineCache = dynlib_sym(vk_lib, "vkCreatePipelineCache");
+const vkCreatePipelineLayout = dynlib_sym(vk_lib, "vkCreatePipelineLayout");
+const vkCreatePrivateDataSlot = dynlib_sym(vk_lib, "vkCreatePrivateDataSlot");
+const vkCreateQueryPool = dynlib_sym(vk_lib, "vkCreateQueryPool");
+const vkCreateRenderPass = dynlib_sym(vk_lib, "vkCreateRenderPass");
+const vkCreateRenderPass2 = dynlib_sym(vk_lib, "vkCreateRenderPass2");
+const vkCreateSampler = dynlib_sym(vk_lib, "vkCreateSampler");
+const vkCreateSamplerYcbcrConversion = dynlib_sym(vk_lib, "vkCreateSamplerYcbcrConversion");
+const vkCreateSemaphore = dynlib_sym(vk_lib, "vkCreateSemaphore");
+const vkCreateShaderModule = dynlib_sym(vk_lib, "vkCreateShaderModule");
+const vkCreateSharedSwapchainsKHR = dynlib_sym(vk_lib, "vkCreateSharedSwapchainsKHR");
+const vkCreateSwapchainKHR = dynlib_sym(vk_lib, "vkCreateSwapchainKHR");
+const vkCreateWaylandSurfaceKHR = dynlib_sym(vk_lib, "vkCreateWaylandSurfaceKHR");
+const vkCreateXcbSurfaceKHR = dynlib_sym(vk_lib, "vkCreateXcbSurfaceKHR");
+const vkCreateXlibSurfaceKHR = dynlib_sym(vk_lib, "vkCreateXlibSurfaceKHR");
+const vkDestroyBuffer = dynlib_sym(vk_lib, "vkDestroyBuffer");
+const vkDestroyBufferView = dynlib_sym(vk_lib, "vkDestroyBufferView");
+const vkDestroyCommandPool = dynlib_sym(vk_lib, "vkDestroyCommandPool");
+const vkDestroyDescriptorPool = dynlib_sym(vk_lib, "vkDestroyDescriptorPool");
+const vkDestroyDescriptorSetLayout = dynlib_sym(vk_lib, "vkDestroyDescriptorSetLayout");
+const vkDestroyDescriptorUpdateTemplate = dynlib_sym(vk_lib, "vkDestroyDescriptorUpdateTemplate");
+const vkDestroyDevice = dynlib_sym(vk_lib, "vkDestroyDevice");
+const vkDestroyEvent = dynlib_sym(vk_lib, "vkDestroyEvent");
+const vkDestroyFence = dynlib_sym(vk_lib, "vkDestroyFence");
+const vkDestroyFramebuffer = dynlib_sym(vk_lib, "vkDestroyFramebuffer");
+const vkDestroyImage = dynlib_sym(vk_lib, "vkDestroyImage");
+const vkDestroyImageView = dynlib_sym(vk_lib, "vkDestroyImageView");
+const vkDestroyInstance = dynlib_sym(vk_lib, "vkDestroyInstance");
+const vkDestroyPipeline = dynlib_sym(vk_lib, "vkDestroyPipeline");
+const vkDestroyPipelineCache = dynlib_sym(vk_lib, "vkDestroyPipelineCache");
+const vkDestroyPipelineLayout = dynlib_sym(vk_lib, "vkDestroyPipelineLayout");
+const vkDestroyPrivateDataSlot = dynlib_sym(vk_lib, "vkDestroyPrivateDataSlot");
+const vkDestroyQueryPool = dynlib_sym(vk_lib, "vkDestroyQueryPool");
+const vkDestroyRenderPass = dynlib_sym(vk_lib, "vkDestroyRenderPass");
+const vkDestroySampler = dynlib_sym(vk_lib, "vkDestroySampler");
+const vkDestroySamplerYcbcrConversion = dynlib_sym(vk_lib, "vkDestroySamplerYcbcrConversion");
+const vkDestroySemaphore = dynlib_sym(vk_lib, "vkDestroySemaphore");
+const vkDestroyShaderModule = dynlib_sym(vk_lib, "vkDestroyShaderModule");
+const vkDestroySurfaceKHR = dynlib_sym(vk_lib, "vkDestroySurfaceKHR");
+const vkDestroySwapchainKHR = dynlib_sym(vk_lib, "vkDestroySwapchainKHR");
+const vkDeviceWaitIdle = dynlib_sym(vk_lib, "vkDeviceWaitIdle");
+const vkEndCommandBuffer = dynlib_sym(vk_lib, "vkEndCommandBuffer");
+const vkEnumerateDeviceExtensionProperties = dynlib_sym(vk_lib, "vkEnumerateDeviceExtensionProperties");
+const vkEnumerateDeviceLayerProperties = dynlib_sym(vk_lib, "vkEnumerateDeviceLayerProperties");
+const vkEnumerateInstanceExtensionProperties = dynlib_sym(vk_lib, "vkEnumerateInstanceExtensionProperties");
+const vkEnumerateInstanceLayerProperties = dynlib_sym(vk_lib, "vkEnumerateInstanceLayerProperties");
+const vkEnumerateInstanceVersion = dynlib_sym(vk_lib, "vkEnumerateInstanceVersion");
+const vkEnumeratePhysicalDeviceGroups = dynlib_sym(vk_lib, "vkEnumeratePhysicalDeviceGroups");
+const vkEnumeratePhysicalDevices = dynlib_sym(vk_lib, "vkEnumeratePhysicalDevices");
+const vkFlushMappedMemoryRanges = dynlib_sym(vk_lib, "vkFlushMappedMemoryRanges");
+const vkFreeCommandBuffers = dynlib_sym(vk_lib, "vkFreeCommandBuffers");
+const vkFreeDescriptorSets = dynlib_sym(vk_lib, "vkFreeDescriptorSets");
+const vkFreeMemory = dynlib_sym(vk_lib, "vkFreeMemory");
+const vkGetBufferDeviceAddress = dynlib_sym(vk_lib, "vkGetBufferDeviceAddress");
+const vkGetBufferMemoryRequirements = dynlib_sym(vk_lib, "vkGetBufferMemoryRequirements");
+const vkGetBufferMemoryRequirements2 = dynlib_sym(vk_lib, "vkGetBufferMemoryRequirements2");
+const vkGetBufferOpaqueCaptureAddress = dynlib_sym(vk_lib, "vkGetBufferOpaqueCaptureAddress");
+const vkGetDescriptorSetLayoutSupport = dynlib_sym(vk_lib, "vkGetDescriptorSetLayoutSupport");
+const vkGetDeviceBufferMemoryRequirements = dynlib_sym(vk_lib, "vkGetDeviceBufferMemoryRequirements");
+const vkGetDeviceGroupPeerMemoryFeatures = dynlib_sym(vk_lib, "vkGetDeviceGroupPeerMemoryFeatures");
+const vkGetDeviceGroupPresentCapabilitiesKHR = dynlib_sym(vk_lib, "vkGetDeviceGroupPresentCapabilitiesKHR");
+const vkGetDeviceGroupSurfacePresentModesKHR = dynlib_sym(vk_lib, "vkGetDeviceGroupSurfacePresentModesKHR");
+const vkGetDeviceImageMemoryRequirements = dynlib_sym(vk_lib, "vkGetDeviceImageMemoryRequirements");
+const vkGetDeviceImageSparseMemoryRequirements = dynlib_sym(vk_lib, "vkGetDeviceImageSparseMemoryRequirements");
+const vkGetDeviceImageSubresourceLayout = dynlib_sym(vk_lib, "vkGetDeviceImageSubresourceLayout");
+const vkGetDeviceMemoryCommitment = dynlib_sym(vk_lib, "vkGetDeviceMemoryCommitment");
+const vkGetDeviceMemoryOpaqueCaptureAddress = dynlib_sym(vk_lib, "vkGetDeviceMemoryOpaqueCaptureAddress");
+const vkGetDeviceProcAddr = dynlib_sym(vk_lib, "vkGetDeviceProcAddr");
+const vkGetDeviceQueue = dynlib_sym(vk_lib, "vkGetDeviceQueue");
+const vkGetDeviceQueue2 = dynlib_sym(vk_lib, "vkGetDeviceQueue2");
+const vkGetDisplayModeProperties2KHR = dynlib_sym(vk_lib, "vkGetDisplayModeProperties2KHR");
+const vkGetDisplayModePropertiesKHR = dynlib_sym(vk_lib, "vkGetDisplayModePropertiesKHR");
+const vkGetDisplayPlaneCapabilities2KHR = dynlib_sym(vk_lib, "vkGetDisplayPlaneCapabilities2KHR");
+const vkGetDisplayPlaneCapabilitiesKHR = dynlib_sym(vk_lib, "vkGetDisplayPlaneCapabilitiesKHR");
+const vkGetDisplayPlaneSupportedDisplaysKHR = dynlib_sym(vk_lib, "vkGetDisplayPlaneSupportedDisplaysKHR");
+const vkGetEventStatus = dynlib_sym(vk_lib, "vkGetEventStatus");
+const vkGetFenceStatus = dynlib_sym(vk_lib, "vkGetFenceStatus");
+const vkGetImageMemoryRequirements = dynlib_sym(vk_lib, "vkGetImageMemoryRequirements");
+const vkGetImageMemoryRequirements2 = dynlib_sym(vk_lib, "vkGetImageMemoryRequirements2");
+const vkGetImageSparseMemoryRequirements = dynlib_sym(vk_lib, "vkGetImageSparseMemoryRequirements");
+const vkGetImageSparseMemoryRequirements2 = dynlib_sym(vk_lib, "vkGetImageSparseMemoryRequirements2");
+const vkGetImageSubresourceLayout = dynlib_sym(vk_lib, "vkGetImageSubresourceLayout");
+const vkGetImageSubresourceLayout2 = dynlib_sym(vk_lib, "vkGetImageSubresourceLayout2");
+const vkGetInstanceProcAddr = dynlib_sym(vk_lib, "vkGetInstanceProcAddr");
+const vkGetPhysicalDeviceDisplayPlaneProperties2KHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceDisplayPlaneProperties2KHR");
+const vkGetPhysicalDeviceDisplayPlanePropertiesKHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceDisplayPlanePropertiesKHR");
+const vkGetPhysicalDeviceDisplayProperties2KHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceDisplayProperties2KHR");
+const vkGetPhysicalDeviceDisplayPropertiesKHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceDisplayPropertiesKHR");
+const vkGetPhysicalDeviceExternalBufferProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceExternalBufferProperties");
+const vkGetPhysicalDeviceExternalFenceProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceExternalFenceProperties");
+const vkGetPhysicalDeviceExternalSemaphoreProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceExternalSemaphoreProperties");
+const vkGetPhysicalDeviceFeatures = dynlib_sym(vk_lib, "vkGetPhysicalDeviceFeatures");
+const vkGetPhysicalDeviceFeatures2 = dynlib_sym(vk_lib, "vkGetPhysicalDeviceFeatures2");
+const vkGetPhysicalDeviceFormatProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceFormatProperties");
+const vkGetPhysicalDeviceFormatProperties2 = dynlib_sym(vk_lib, "vkGetPhysicalDeviceFormatProperties2");
+const vkGetPhysicalDeviceImageFormatProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceImageFormatProperties");
+const vkGetPhysicalDeviceImageFormatProperties2 = dynlib_sym(vk_lib, "vkGetPhysicalDeviceImageFormatProperties2");
+const vkGetPhysicalDeviceMemoryProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceMemoryProperties");
+const vkGetPhysicalDeviceMemoryProperties2 = dynlib_sym(vk_lib, "vkGetPhysicalDeviceMemoryProperties2");
+const vkGetPhysicalDevicePresentRectanglesKHR = dynlib_sym(vk_lib, "vkGetPhysicalDevicePresentRectanglesKHR");
+const vkGetPhysicalDeviceProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceProperties");
+const vkGetPhysicalDeviceProperties2 = dynlib_sym(vk_lib, "vkGetPhysicalDeviceProperties2");
+const vkGetPhysicalDeviceQueueFamilyProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceQueueFamilyProperties");
+const vkGetPhysicalDeviceQueueFamilyProperties2 = dynlib_sym(vk_lib, "vkGetPhysicalDeviceQueueFamilyProperties2");
+const vkGetPhysicalDeviceSparseImageFormatProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceSparseImageFormatProperties");
+const vkGetPhysicalDeviceSparseImageFormatProperties2 = dynlib_sym(vk_lib, "vkGetPhysicalDeviceSparseImageFormatProperties2");
+const vkGetPhysicalDeviceSurfaceCapabilities2KHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceSurfaceCapabilities2KHR");
+const vkGetPhysicalDeviceSurfaceCapabilitiesKHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+const vkGetPhysicalDeviceSurfaceFormats2KHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceSurfaceFormats2KHR");
+const vkGetPhysicalDeviceSurfaceFormatsKHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceSurfaceFormatsKHR");
+const vkGetPhysicalDeviceSurfacePresentModesKHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceSurfacePresentModesKHR");
+const vkGetPhysicalDeviceSurfaceSupportKHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceSurfaceSupportKHR");
+const vkGetPhysicalDeviceToolProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceToolProperties");
+const vkGetPhysicalDeviceWaylandPresentationSupportKHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceWaylandPresentationSupportKHR");
+const vkGetPhysicalDeviceXcbPresentationSupportKHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceXcbPresentationSupportKHR");
+const vkGetPhysicalDeviceXlibPresentationSupportKHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceXlibPresentationSupportKHR");
+const vkGetPipelineCacheData = dynlib_sym(vk_lib, "vkGetPipelineCacheData");
+const vkGetPrivateData = dynlib_sym(vk_lib, "vkGetPrivateData");
+const vkGetQueryPoolResults = dynlib_sym(vk_lib, "vkGetQueryPoolResults");
+const vkGetRenderAreaGranularity = dynlib_sym(vk_lib, "vkGetRenderAreaGranularity");
+const vkGetRenderingAreaGranularity = dynlib_sym(vk_lib, "vkGetRenderingAreaGranularity");
+const vkGetSemaphoreCounterValue = dynlib_sym(vk_lib, "vkGetSemaphoreCounterValue");
+const vkGetSwapchainImagesKHR = dynlib_sym(vk_lib, "vkGetSwapchainImagesKHR");
+const vkInvalidateMappedMemoryRanges = dynlib_sym(vk_lib, "vkInvalidateMappedMemoryRanges");
+const vkMapMemory = dynlib_sym(vk_lib, "vkMapMemory");
+const vkMapMemory2 = dynlib_sym(vk_lib, "vkMapMemory2");
+const vkMergePipelineCaches = dynlib_sym(vk_lib, "vkMergePipelineCaches");
+const vkQueueBindSparse = dynlib_sym(vk_lib, "vkQueueBindSparse");
+const vkQueuePresentKHR = dynlib_sym(vk_lib, "vkQueuePresentKHR");
+const vkQueueSubmit = dynlib_sym(vk_lib, "vkQueueSubmit");
+const vkQueueSubmit2 = dynlib_sym(vk_lib, "vkQueueSubmit2");
+const vkQueueWaitIdle = dynlib_sym(vk_lib, "vkQueueWaitIdle");
+const vkResetCommandBuffer = dynlib_sym(vk_lib, "vkResetCommandBuffer");
+const vkResetCommandPool = dynlib_sym(vk_lib, "vkResetCommandPool");
+const vkResetDescriptorPool = dynlib_sym(vk_lib, "vkResetDescriptorPool");
+const vkResetEvent = dynlib_sym(vk_lib, "vkResetEvent");
+const vkResetFences = dynlib_sym(vk_lib, "vkResetFences");
+const vkResetQueryPool = dynlib_sym(vk_lib, "vkResetQueryPool");
+const vkSetEvent = dynlib_sym(vk_lib, "vkSetEvent");
+const vkSetPrivateData = dynlib_sym(vk_lib, "vkSetPrivateData");
+const vkSignalSemaphore = dynlib_sym(vk_lib, "vkSignalSemaphore");
+const vkTransitionImageLayout = dynlib_sym(vk_lib, "vkTransitionImageLayout");
+const vkTrimCommandPool = dynlib_sym(vk_lib, "vkTrimCommandPool");
+const vkUnmapMemory = dynlib_sym(vk_lib, "vkUnmapMemory");
+const vkUnmapMemory2 = dynlib_sym(vk_lib, "vkUnmapMemory2");
+const vkUpdateDescriptorSets = dynlib_sym(vk_lib, "vkUpdateDescriptorSets");
+const vkUpdateDescriptorSetWithTemplate = dynlib_sym(vk_lib, "vkUpdateDescriptorSetWithTemplate");
+const vkWaitForFences = dynlib_sym(vk_lib, "vkWaitForFences");
+const vkWaitSemaphores = dynlib_sym(vk_lib, "vkWaitSemaphores");
+
+proc vk_load_instance(instance: int, name: string) -> int {
+    return dynlib_call(vkGetInstanceProcAddr, instance, name);
+}
+
+proc vk_load_device(device: int, name: string) -> int {
+    return dynlib_call(vkGetDeviceProcAddr, device, name);
+}
+
