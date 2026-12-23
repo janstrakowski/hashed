@@ -137,6 +137,11 @@ pub const Expr = union(enum) {
         target: *Expr,
         field: []const u8,
     },
+    ref_expr: *Expr,
+    index_expr: struct {
+        target: *Expr,
+        key: *Expr,
+    },
     if_expr: IfExpr,
     loop_expr: *Expr,
     ret: []const *Expr, // 0 = unit, 1 = single value, >1 = multiple return values
@@ -291,6 +296,15 @@ pub fn dumpExpr(w: *std.Io.Writer, expr: *const Expr, indent: usize) std.Io.Writ
         .field_access => |fa| {
             try w.print("Field(.{s})\n", .{fa.field});
             try dumpExpr(w, fa.target, indent + 2);
+        },
+        .ref_expr => |inner| {
+            try w.writeAll("Ref\n");
+            try dumpExpr(w, inner, indent + 2);
+        },
+        .index_expr => |ix| {
+            try w.writeAll("Index\n");
+            try dumpExpr(w, ix.target, indent + 2);
+            try dumpExpr(w, ix.key, indent + 2);
         },
         .if_expr => |ie| {
             try w.writeAll("If\n");

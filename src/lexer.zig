@@ -34,6 +34,7 @@ pub const Tag = enum {
     kw_check,
     kw_assert,
     kw_fail,
+    kw_panic,
     kw_or,
     kw_and,
     kw_not,
@@ -58,6 +59,7 @@ pub const Tag = enum {
     bang,
     caret,
     dot,
+    amp,
 
     // Punctuation
     colon,
@@ -219,6 +221,7 @@ pub const Lexer = struct {
             ']' => .r_bracket,
             '^' => .caret,
             '.' => .dot,
+            '&' => .amp,
             '{' => blk: {
                 if (self.interp_stack.items.len > 0) {
                     self.interp_stack.items[self.interp_stack.items.len - 1].brace_depth += 1;
@@ -450,6 +453,7 @@ pub fn keywordTag(text: []const u8) Tag {
         .{ "check", .kw_check },
         .{ "assert", .kw_assert },
         .{ "fail", .kw_fail },
+        .{ "panic", .kw_panic },
         .{ "or", .kw_or },
         .{ "and", .kw_and },
         .{ "not", .kw_not },
