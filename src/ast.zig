@@ -38,9 +38,30 @@ pub const CallArg = struct {
     value: *Expr,
 };
 
+pub const ProcParam = struct {
+    name: []const u8,
+    type_name: ?[]const u8 = null,
+};
+
+pub const ProcReturn = struct {
+    name: ?[]const u8 = null,
+    type_name: []const u8,
+};
+
+pub const ProcLit = struct {
+    params: []const ProcParam,
+    returns: []const ProcReturn,
+    body: *Expr,
+};
+
 pub const ConstDecl = struct {
     name: []const u8,
     type_name: ?[]const u8 = null,
+    value: *Expr,
+};
+
+pub const MultiConstDecl = struct {
+    names: []const []const u8,
     value: *Expr,
 };
 
@@ -50,8 +71,18 @@ pub const VarDecl = struct {
     value: ?*Expr = null,
 };
 
+pub const MultiVarDecl = struct {
+    names: []const []const u8,
+    value: *Expr,
+};
+
 pub const Assign = struct {
     name: []const u8,
+    value: *Expr,
+};
+
+pub const MultiAssign = struct {
+    names: []const []const u8,
     value: *Expr,
 };
 
@@ -77,8 +108,12 @@ pub const Expr = union(enum) {
     struct_lit: []const Field,
     block: []const *Expr,
     const_decl: ConstDecl,
+    multi_const_decl: MultiConstDecl,
     var_decl: VarDecl,
+    multi_var_decl: MultiVarDecl,
     assign: Assign,
+    multi_assign: MultiAssign,
+    proc_lit: ProcLit,
     binary: struct {
         op: BinaryOp,
         left: *Expr,
@@ -90,9 +125,13 @@ pub const Expr = union(enum) {
     },
     comptime_expr: *Expr,
     build_block: *Expr,
+    logic_expr: *Expr,
+    check_expr: *Expr,
+    fail_expr: ?*Expr,
     call: struct {
         callee: *Expr,
         args: []const CallArg,
+        propagate: bool = false, // true for abc[...], false for abc(...)
     },
     field_access: struct {
         target: *Expr,
@@ -100,7 +139,7 @@ pub const Expr = union(enum) {
     },
     if_expr: IfExpr,
     loop_expr: *Expr,
-    ret: ?*Expr,
+    ret: []const *Expr, // 0 = unit, 1 = single value, >1 = multiple return values
     brk: Jump,
     cont: usize, // count of ^ modifiers
     escape: Jump,
@@ -151,15 +190,61 @@ pub fn dumpExpr(w: *std.Io.Writer, expr: *const Expr, indent: usize) std.Io.Writ
             try w.writeAll(")\n");
             try dumpExpr(w, d.value, indent + 2);
         },
+        .multi_const_decl => |d| {
+            try w.writeAll("MultiConst(");
+            for (d.names, 0..) |n, i| {
+                if (i > 0) try w.writeAll(", ");
+                try w.writeAll(n);
+            }
+            try w.writeAll(")\n");
+            try dumpExpr(w, d.value, indent + 2);
+        },
         .var_decl => |d| {
             try w.print("Var({s}", .{d.name});
             if (d.type_name) |tn| try w.print(": {s}", .{tn});
             try w.writeAll(")\n");
             if (d.value) |v| try dumpExpr(w, v, indent + 2);
         },
+        .multi_var_decl => |d| {
+            try w.writeAll("MultiVar(");
+            for (d.names, 0..) |n, i| {
+                if (i > 0) try w.writeAll(", ");
+                try w.writeAll(n);
+            }
+            try w.writeAll(")\n");
+            try dumpExpr(w, d.value, indent + 2);
+        },
         .assign => |a| {
             try w.print("Assign({s})\n", .{a.name});
             try dumpExpr(w, a.value, indent + 2);
+        },
+        .multi_assign => |a| {
+            try w.writeAll("MultiAssign(");
+            for (a.names, 0..) |n, i| {
+                if (i > 0) try w.writeAll(", ");
+                try w.writeAll(n);
+            }
+            try w.writeAll(")\n");
+            try dumpExpr(w, a.value, indent + 2);
+        },
+        .proc_lit => |pl| {
+            try w.writeAll("Proc(");
+            for (pl.params, 0..) |p, i| {
+                if (i > 0) try w.writeAll(", ");
+                try w.writeAll(p.name);
+                if (p.type_name) |tn| try w.print(": {s}", .{tn});
+            }
+            try w.writeAll(")");
+            if (pl.returns.len > 0) {
+                try w.writeAll(" -> ");
+                for (pl.returns, 0..) |r, i| {
+                    if (i > 0) try w.writeAll(", ");
+                    if (r.name) |rn| try w.print("{s}: ", .{rn});
+                    try w.writeAll(r.type_name);
+                }
+            }
+            try w.writeByte('\n');
+            try dumpExpr(w, pl.body, indent + 2);
         },
         .binary => |b| {
             try w.print("Binary({s})\n", .{@tagName(b.op)});
@@ -178,8 +263,20 @@ pub fn dumpExpr(w: *std.Io.Writer, expr: *const Expr, indent: usize) std.Io.Writ
             try w.writeAll("Build\n");
             try dumpExpr(w, inner, indent + 2);
         },
+        .logic_expr => |inner| {
+            try w.writeAll("Logic\n");
+            try dumpExpr(w, inner, indent + 2);
+        },
+        .check_expr => |inner| {
+            try w.writeAll("Check\n");
+            try dumpExpr(w, inner, indent + 2);
+        },
+        .fail_expr => |inner| {
+            try w.writeAll("Fail\n");
+            if (inner) |v| try dumpExpr(w, v, indent + 2);
+        },
         .call => |c| {
-            try w.writeAll("Call\n");
+            try w.writeAll(if (c.propagate) "Call[]\n" else "Call()\n");
             try dumpExpr(w, c.callee, indent + 2);
             for (c.args) |arg| {
                 if (arg.name) |n| {
@@ -205,9 +302,9 @@ pub fn dumpExpr(w: *std.Io.Writer, expr: *const Expr, indent: usize) std.Io.Writ
             try w.writeAll("Loop\n");
             try dumpExpr(w, body, indent + 2);
         },
-        .ret => |val| {
+        .ret => |vals| {
             try w.writeAll("Return\n");
-            if (val) |v| try dumpExpr(w, v, indent + 2);
+            for (vals) |v| try dumpExpr(w, v, indent + 2);
         },
         .brk => |j| {
             try w.print("Break(level={d})\n", .{j.level});
