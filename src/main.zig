@@ -4,6 +4,7 @@ const ast = @import("ast.zig");
 const parser_mod = @import("parser.zig");
 const value = @import("value.zig");
 const eval = @import("eval.zig");
+const module = @import("module.zig");
 
 const ns_per_s: u128 = std.time.ns_per_s;
 const s_per_min: u128 = 60;
@@ -32,18 +33,14 @@ pub fn writeElapsed(w: *std.Io.Writer, ns_signed: i96) std.Io.Writer.Error!void 
     try w.print("{d}.{d:0>9}s", .{ seconds, rem_ns });
 }
 
-fn readSource(io: std.Io, allocator: std.mem.Allocator, path: []const u8) ![]u8 {
-    return try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .unlimited);
-}
-
 fn printUsage(w: *std.Io.Writer) !void {
     try w.writeAll(
         \\Usage:
-        \\  hashed <file.hd>         Run a Hashed source file (executes build & ! comptime)
-        \\  hashed run <file.hd>     Run a Hashed source file
-        \\  hashed build <file.hd>   Execute only global build { ... } blocks at compile time
-        \\  hashed tokens <file.hd>  Print lexer tokens
-        \\  hashed ast <file.hd>     Print parsed AST
+        \\  hashed <path>         Run a Hashed file (leaf module) or directory module
+        \\  hashed run <path>     Run a Hashed file or directory module
+        \\  hashed build <path>   Execute global build { ... } blocks at compile time
+        \\  hashed tokens <path>  Print lexer tokens (file or module.hd)
+        \\  hashed ast <path>     Print parsed AST for file or module tree
         \\
     );
     try w.flush();
@@ -77,7 +74,7 @@ pub fn main(init: std.process.Init) !void {
         else
             .run;
 
-        const file_path = if (mode == .run and !std.mem.eql(u8, args[1], "run"))
+        const target_path = if (mode == .run and !std.mem.eql(u8, args[1], "run"))
             args[1]
         else if (args.len >= 3)
             args[2]
@@ -86,11 +83,20 @@ pub fn main(init: std.process.Init) !void {
             return error.MissingFileArgument;
         };
 
-        const source = try readSource(init.io, alloc, file_path);
-        const tokens = try lexer.Lexer.tokenizeAll(alloc, source);
+        const mod = module.Module.load(init.io, alloc, target_path) catch |err| {
+            try stderr.print("Load error: {s}\n", .{@errorName(err)});
+            try stderr.flush();
+            return err;
+        };
 
         switch (mode) {
             .tokens => {
+                const source = mod.source orelse {
+                    try stderr.writeAll("No source file (module.hd) in directory module\n");
+                    try stderr.flush();
+                    return error.NoSourceFile;
+                };
+                const tokens = try lexer.Lexer.tokenizeAll(alloc, source);
                 for (tokens) |tok| {
                     try stdout.print("{d}:{d} {s} \"{s}\"\n", .{
                         tok.line,
@@ -102,55 +108,16 @@ pub fn main(init: std.process.Init) !void {
                 try stdout.flush();
             },
             .ast => {
-                var p = parser_mod.Parser.init(alloc, source, tokens);
-                const prog = p.parseProgram() catch |err| {
-                    try stderr.print("Parse error at {d}:{d}: {s}\n", .{
-                        p.error_line,
-                        p.error_col,
-                        p.error_msg orelse @errorName(err),
-                    });
-                    try stderr.flush();
-                    return err;
-                };
-                for (prog.build_blocks) |bb| {
-                    try ast.dumpExpr(stdout, bb, 0);
-                }
-                for (prog.exprs) |expr| {
-                    try ast.dumpExpr(stdout, expr, 0);
-                }
+                try mod.dumpAst(stdout, 0);
                 try stdout.flush();
             },
             .build => {
-                var p = parser_mod.Parser.init(alloc, source, tokens);
-                const prog = p.parseProgram() catch |err| {
-                    try stderr.print("Parse error at {d}:{d}: {s}\n", .{
-                        p.error_line,
-                        p.error_col,
-                        p.error_msg orelse @errorName(err),
-                    });
-                    try stderr.flush();
-                    return err;
-                };
                 var ev = eval.Evaluator.init(alloc, stdout, stderr);
-                const build_only: ast.Program = .{
-                    .build_blocks = prog.build_blocks,
-                    .exprs = &.{},
-                };
-                _ = try ev.runProgram(build_only);
+                try mod.runBuilds(&ev);
             },
             .run => {
-                var p = parser_mod.Parser.init(alloc, source, tokens);
-                const prog = p.parseProgram() catch |err| {
-                    try stderr.print("Parse error at {d}:{d}: {s}\n", .{
-                        p.error_line,
-                        p.error_col,
-                        p.error_msg orelse @errorName(err),
-                    });
-                    try stderr.flush();
-                    return err;
-                };
                 var ev = eval.Evaluator.init(alloc, stdout, stderr);
-                const result = try ev.runProgram(prog);
+                const result = try mod.run(&ev);
                 if (result != .unit) {
                     try result.format(stdout);
                     try stdout.writeByte('\n');
@@ -173,6 +140,7 @@ test {
     _ = lexer;
     _ = parser_mod;
     _ = eval;
+    _ = module;
 }
 
 test "writeElapsed formats sub-minute, minute, hour, and day durations" {
