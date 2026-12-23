@@ -1,4 +1,5 @@
 const std = @import("std");
+const ast = @import("ast.zig");
 
 pub const Builtin = enum {
     print,
@@ -6,6 +7,16 @@ pub const Builtin = enum {
     len,
     type_of,
     log,
+    assert,
+    syscall,
+};
+
+pub const ProcValue = struct {
+    params: []const ast.ProcParam,
+    returns: []const ast.ProcReturn,
+    body: *const ast.Expr,
+    /// Captured lexical environment (*eval.Env).
+    closure: *anyopaque,
 };
 
 pub const StructField = struct {
@@ -22,6 +33,7 @@ pub const Value = union(enum) {
     tuple: []const Value,
     struct_val: []const StructField,
     builtin: Builtin,
+    proc: ProcValue,
 
     pub fn typeName(self: Value) []const u8 {
         return switch (self) {
@@ -33,6 +45,7 @@ pub const Value = union(enum) {
             .tuple => "tuple",
             .struct_val => "struct",
             .builtin => "builtin",
+            .proc => "proc",
         };
     }
 
@@ -61,6 +74,7 @@ pub const Value = union(enum) {
                 try w.writeByte(')');
             },
             .builtin => |b| try w.print("<builtin:{s}>", .{@tagName(b)}),
+            .proc => try w.writeAll("<proc>"),
         }
     }
 
@@ -87,6 +101,7 @@ pub const Value = union(enum) {
                 break :blk true;
             },
             .builtin => |bi| bi == b.builtin,
+            .proc => |p| p.body == b.proc.body and p.closure == b.proc.closure,
         };
     }
 };

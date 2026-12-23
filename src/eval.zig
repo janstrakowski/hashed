@@ -2,6 +2,8 @@ const std = @import("std");
 const ast = @import("ast.zig");
 const value = @import("value.zig");
 
+const builtin_info = @import("builtin");
+
 pub const Value = value.Value;
 
 pub const EvalError = error{
@@ -13,6 +15,8 @@ pub const EvalError = error{
     InvalidArgument,
     MissingField,
     UninitializedVariable,
+    Panic,
+    UnsupportedPlatform,
     OutOfMemory,
 };
 
@@ -89,6 +93,7 @@ const Flow = union(enum) {
     brk: struct { level: usize, val: Value },
     cont: usize,
     escape: struct { level: usize, val: Value },
+    fail: Value,
 };
 
 const EvalResult = struct {
@@ -118,39 +123,59 @@ pub const Evaluator = struct {
         try env.define("len", .{ .builtin = .len }, true, true);
         try env.define("type_of", .{ .builtin = .type_of }, true, true);
         try env.define("log", .{ .builtin = .log }, true, true);
+        try env.define("assert", .{ .builtin = .assert }, true, true);
+        try env.define("syscall", .{ .builtin = .syscall }, true, true);
     }
 
     pub fn runProgram(self: *Evaluator, prog: ast.Program) EvalError!Value {
         // 1. Run global build { ... } blocks at compile time
         for (prog.build_blocks) |bb| {
-            var build_env = Env.init(self.allocator, null);
-            try initGlobals(&build_env);
+            const build_env = try self.allocEnv(null);
+            try initGlobals(build_env);
             const inner = bb.build_block;
-            _ = try self.evalExpr(inner, &build_env);
+            const res = try self.evalExpr(inner, build_env);
+            if (res.flow == .fail) {
+                try self.panicWith(res.flow.fail);
+            }
         }
 
         // 2. Comptime pass: evaluate all `! expr` expressions respecting block inheritance.
         //    In a block, subsequent `!`s inherit bindings from previous `!`s in that same block.
         //    Inner expressions/blocks inherit from outer `!`s, but never leak back out.
-        var root_ct_env = Env.init(self.allocator, null);
-        try initGlobals(&root_ct_env);
+        const root_ct_env = try self.allocEnv(null);
+        try initGlobals(root_ct_env);
         for (prog.exprs) |expr| {
-            try self.runComptimePass(expr, &root_ct_env);
+            try self.runComptimePass(expr, root_ct_env);
         }
 
         // 3. Runtime evaluation pass
-        var rt_env = Env.init(self.allocator, null);
-        try initGlobals(&rt_env);
+        const rt_env = try self.allocEnv(null);
+        try initGlobals(rt_env);
         var last: Value = .unit;
         for (prog.exprs) |expr| {
-            const res = try self.evalExpr(expr, &rt_env);
+            const res = try self.evalExpr(expr, rt_env);
             last = res.val;
             switch (res.flow) {
                 .ret => |rv| return rv,
+                .fail => |fv| try self.panicWith(fv),
                 else => {},
             }
         }
         return last;
+    }
+
+    fn allocEnv(self: *Evaluator, parent: ?*Env) EvalError!*Env {
+        const env = try self.allocator.create(Env);
+        env.* = Env.init(self.allocator, parent);
+        return env;
+    }
+
+    fn panicWith(self: *Evaluator, reason: Value) EvalError!noreturn {
+        self.stderr.writeAll("panic: ") catch {};
+        reason.format(self.stderr) catch {};
+        self.stderr.writeByte('\n') catch {};
+        self.stderr.flush() catch {};
+        return error.Panic;
     }
 
     fn runComptimePass(self: *Evaluator, expr: *const ast.Expr, ct_env: *Env) EvalError!void {
@@ -185,15 +210,43 @@ pub const Evaluator = struct {
                 var child = Env.init(self.allocator, ct_env);
                 try self.runComptimePass(d.value, &child);
             },
+            .multi_const_decl => |d| {
+                var child = Env.init(self.allocator, ct_env);
+                try self.runComptimePass(d.value, &child);
+            },
             .var_decl => |d| {
                 if (d.value) |v| {
                     var child = Env.init(self.allocator, ct_env);
                     try self.runComptimePass(v, &child);
                 }
             },
+            .multi_var_decl => |d| {
+                var child = Env.init(self.allocator, ct_env);
+                try self.runComptimePass(d.value, &child);
+            },
             .assign => |a| {
                 var child = Env.init(self.allocator, ct_env);
                 try self.runComptimePass(a.value, &child);
+            },
+            .multi_assign => |a| {
+                var child = Env.init(self.allocator, ct_env);
+                try self.runComptimePass(a.value, &child);
+            },
+            .proc_lit => |pl| {
+                var child = Env.init(self.allocator, ct_env);
+                try self.runComptimePass(pl.body, &child);
+            },
+            .logic_expr => |inner| {
+                var child = Env.init(self.allocator, ct_env);
+                try self.runComptimePass(inner, &child);
+            },
+            .check_expr => |inner| {
+                var child = Env.init(self.allocator, ct_env);
+                try self.runComptimePass(inner, &child);
+            },
+            .fail_expr => |inner| if (inner) |v| {
+                var child = Env.init(self.allocator, ct_env);
+                try self.runComptimePass(v, &child);
             },
             .binary => |b| {
                 var l = Env.init(self.allocator, ct_env);
@@ -238,9 +291,11 @@ pub const Evaluator = struct {
                 var child = Env.init(self.allocator, ct_env);
                 try self.runComptimePass(fa.target, &child);
             },
-            .ret => |v| if (v) |inner| {
-                var child = Env.init(self.allocator, ct_env);
-                try self.runComptimePass(inner, &child);
+            .ret => |vals| {
+                for (vals) |inner| {
+                    var child = Env.init(self.allocator, ct_env);
+                    try self.runComptimePass(inner, &child);
+                }
             },
             .brk => |j| if (j.value) |inner| {
                 var child = Env.init(self.allocator, ct_env);
@@ -273,6 +328,39 @@ pub const Evaluator = struct {
                 return self.evalExpr(inner, env);
             },
             .build_block => return .{ .val = .unit },
+            .proc_lit => |pl| return .{ .val = .{ .proc = .{
+                .params = pl.params,
+                .returns = pl.returns,
+                .body = pl.body,
+                .closure = @ptrCast(env),
+            } } },
+            .logic_expr => |inner| {
+                const res = try self.evalExpr(inner, env);
+                return switch (res.flow) {
+                    .none => .{ .val = .{ .bool = true } },
+                    .fail => .{ .val = .{ .bool = false } },
+                    else => res,
+                };
+            },
+            .check_expr => |inner| {
+                const res = try self.evalExpr(inner, env);
+                if (res.flow != .none) return res;
+                if (res.val == .bool) {
+                    if (!res.val.bool) {
+                        return .{ .val = .unit, .flow = .{ .fail = .{ .string = "check failed" } } };
+                    }
+                    return .{ .val = .{ .bool = true } };
+                }
+                return res;
+            },
+            .fail_expr => |inner| {
+                if (inner) |v| {
+                    const res = try self.evalExpr(v, env);
+                    if (res.flow != .none) return res;
+                    return .{ .val = .unit, .flow = .{ .fail = res.val } };
+                }
+                return .{ .val = .unit, .flow = .{ .fail = .{ .string = "failure" } } };
+            },
             .string => |parts| {
                 var buf: std.ArrayListUnmanaged(u8) = .empty;
                 for (parts) |p| switch (p) {
@@ -307,10 +395,10 @@ pub const Evaluator = struct {
                 return .{ .val = .{ .struct_val = out } };
             },
             .block => |items| {
-                var block_env = Env.init(self.allocator, env);
+                const block_env = try self.allocEnv(env);
                 var last: Value = .unit;
                 for (items) |item| {
-                    const res = try self.evalExpr(item, &block_env);
+                    const res = try self.evalExpr(item, block_env);
                     switch (res.flow) {
                         .none => last = res.val,
                         .escape => |esc| {
@@ -333,6 +421,12 @@ pub const Evaluator = struct {
                 try env.define(d.name, res.val, true, true);
                 return .{ .val = res.val };
             },
+            .multi_const_decl => |d| {
+                const res = try self.evalExpr(d.value, env);
+                if (res.flow != .none) return res;
+                try bindMultiple(env, d.names, res.val, true, true);
+                return .{ .val = res.val };
+            },
             .var_decl => |d| {
                 if (d.value) |v| {
                     const res = try self.evalExpr(v, env);
@@ -343,10 +437,22 @@ pub const Evaluator = struct {
                 try env.define(d.name, .unit, false, false);
                 return .{ .val = .unit };
             },
+            .multi_var_decl => |d| {
+                const res = try self.evalExpr(d.value, env);
+                if (res.flow != .none) return res;
+                try bindMultiple(env, d.names, res.val, false, true);
+                return .{ .val = res.val };
+            },
             .assign => |a| {
                 const res = try self.evalExpr(a.value, env);
                 if (res.flow != .none) return res;
                 try env.assign(a.name, res.val);
+                return .{ .val = res.val };
+            },
+            .multi_assign => |a| {
+                const res = try self.evalExpr(a.value, env);
+                if (res.flow != .none) return res;
+                try bindMultiple(env, a.names, res.val, false, false);
                 return .{ .val = res.val };
             },
             .unary => |u| {
@@ -366,18 +472,21 @@ pub const Evaluator = struct {
                 }
                 const rres = try self.evalExpr(b.right, env);
                 if (rres.flow != .none) return rres;
-                return .{ .val = try self.evalBinary(b.op, lres.val, rres.val) };
+                return self.evalBinary(b.op, lres.val, rres.val);
             },
             .if_expr => |ie| {
+                // `if` is based on failure rather than bools:
+                //   cond succeeds -> then_branch
+                //   cond fails    -> else_branch (or unit)
                 const cres = try self.evalExpr(ie.cond, env);
-                if (cres.flow != .none) return cres;
-                if (cres.val != .bool) return error.TypeError;
-                if (cres.val.bool) {
-                    return self.evalExpr(ie.then_branch, env);
-                } else if (ie.else_branch) |eb| {
-                    return self.evalExpr(eb, env);
-                }
-                return .{ .val = .unit };
+                return switch (cres.flow) {
+                    .none => self.evalExpr(ie.then_branch, env),
+                    .fail => if (ie.else_branch) |eb|
+                        self.evalExpr(eb, env)
+                    else
+                        .{ .val = .unit },
+                    else => cres,
+                };
             },
             .loop_expr => |body| {
                 while (true) {
@@ -399,17 +508,27 @@ pub const Evaluator = struct {
                             }
                             return .{ .val = .unit, .flow = .{ .cont = lvl - 1 } };
                         },
-                        .escape, .ret => return res,
+                        .escape, .ret, .fail => return res,
                     }
                 }
             },
-            .ret => |v| {
-                if (v) |inner| {
-                    const res = try self.evalExpr(inner, env);
+            .ret => |vals| {
+                if (vals.len == 0) {
+                    return .{ .val = .unit, .flow = .{ .ret = .unit } };
+                }
+                if (vals.len == 1) {
+                    const res = try self.evalExpr(vals[0], env);
                     if (res.flow != .none) return res;
                     return .{ .val = res.val, .flow = .{ .ret = res.val } };
                 }
-                return .{ .val = .unit, .flow = .{ .ret = .unit } };
+                const out = try self.allocator.alloc(Value, vals.len);
+                for (vals, 0..) |item, i| {
+                    const res = try self.evalExpr(item, env);
+                    if (res.flow != .none) return res;
+                    out[i] = res.val;
+                }
+                const tv: Value = .{ .tuple = out };
+                return .{ .val = tv, .flow = .{ .ret = tv } };
             },
             .brk => |j| {
                 if (j.value) |inner| {
@@ -442,13 +561,93 @@ pub const Evaluator = struct {
             .call => |c| {
                 const callee_res = try self.evalExpr(c.callee, env);
                 if (callee_res.flow != .none) return callee_res;
-                if (callee_res.val != .builtin) return error.NotCallable;
-                const builtin = callee_res.val.builtin;
 
-                const arg_vals = try self.resolveBuiltinArgs(builtin, c.args, env);
-                return .{ .val = try self.callBuiltin(builtin, arg_vals) };
+                const call_res = switch (callee_res.val) {
+                    .builtin => |builtin| blk: {
+                        const arg_vals = try self.resolveBuiltinArgs(builtin, c.args, env);
+                        break :blk try self.callBuiltin(builtin, arg_vals);
+                    },
+                    .proc => |pv| try self.callProc(pv, c.args, env),
+                    else => return error.NotCallable,
+                };
+
+                if (call_res.flow == .fail and !c.propagate) {
+                    try self.panicWith(call_res.flow.fail);
+                }
+                return call_res;
             },
         }
+    }
+
+    fn callProc(self: *Evaluator, pv: value.ProcValue, args: []const ast.CallArg, caller_env: *Env) EvalError!EvalResult {
+        const closure_env: *Env = @ptrCast(@alignCast(pv.closure));
+        const proc_env = try self.allocEnv(closure_env);
+
+        const resolved = try self.allocator.alloc(?Value, pv.params.len);
+        @memset(resolved, null);
+
+        // Bind named args first
+        for (args) |arg| {
+            if (arg.name) |name| {
+                var idx: ?usize = null;
+                for (pv.params, 0..) |p, i| {
+                    if (std.mem.eql(u8, p.name, name)) {
+                        idx = i;
+                        break;
+                    }
+                }
+                const target = idx orelse return error.InvalidArgument;
+                const res = try self.evalExpr(arg.value, caller_env);
+                if (res.flow != .none) return res;
+                resolved[target] = res.val;
+            }
+        }
+
+        // Fill remaining parameter slots with positional args in order
+        var slot: usize = 0;
+        for (args) |arg| {
+            if (arg.name != null) continue;
+            while (slot < resolved.len and resolved[slot] != null) : (slot += 1) {}
+            if (slot >= resolved.len) return error.InvalidArgument;
+            const res = try self.evalExpr(arg.value, caller_env);
+            if (res.flow != .none) return res;
+            resolved[slot] = res.val;
+            slot += 1;
+        }
+
+        for (pv.params, 0..) |p, i| {
+            const val = resolved[i] orelse return error.InvalidArgument;
+            try proc_env.define(p.name, val, true, true);
+        }
+
+        const res = try self.evalExpr(pv.body, proc_env);
+        const raw_val: Value = switch (res.flow) {
+            .none => res.val,
+            .ret => |rv| rv,
+            .fail => return res,
+            .escape => |esc| esc.val,
+            else => return res,
+        };
+
+        // If the procedure declares named return values, wrap them into a struct with those field names.
+        if (pv.returns.len > 1) {
+            var all_named = true;
+            for (pv.returns) |r| {
+                if (r.name == null) {
+                    all_named = false;
+                    break;
+                }
+            }
+            if (all_named and raw_val == .tuple and raw_val.tuple.len == pv.returns.len) {
+                const fields = try self.allocator.alloc(value.StructField, pv.returns.len);
+                for (pv.returns, 0..) |r, i| {
+                    fields[i] = .{ .name = r.name.?, .value = raw_val.tuple[i] };
+                }
+                return .{ .val = .{ .struct_val = fields } };
+            }
+        }
+
+        return .{ .val = raw_val };
     }
 
     fn resolveBuiltinArgs(
@@ -460,6 +659,8 @@ pub const Evaluator = struct {
         const param_names: []const []const u8 = switch (builtin) {
             .print, .println, .len, .type_of => &.{"value"},
             .log => &.{"message"},
+            .assert => &.{ "cond", "message" },
+            .syscall => &.{ "num", "a1", "a2", "a3", "a4", "a5", "a6" },
         };
 
         const resolved = try self.allocator.alloc(?Value, @max(param_names.len, args.len));
@@ -501,14 +702,14 @@ pub const Evaluator = struct {
         return out;
     }
 
-    fn callBuiltin(self: *Evaluator, builtin: value.Builtin, args: []const Value) EvalError!Value {
+    fn callBuiltin(self: *Evaluator, builtin: value.Builtin, args: []const Value) EvalError!EvalResult {
         switch (builtin) {
             .print => {
                 for (args) |a| {
                     a.format(self.stdout) catch return error.OutOfMemory;
                 }
                 self.stdout.flush() catch return error.OutOfMemory;
-                return .unit;
+                return .{ .val = .unit };
             },
             .println => {
                 for (args) |a| {
@@ -516,20 +717,20 @@ pub const Evaluator = struct {
                 }
                 self.stdout.writeByte('\n') catch return error.OutOfMemory;
                 self.stdout.flush() catch return error.OutOfMemory;
-                return .unit;
+                return .{ .val = .unit };
             },
             .len => {
                 if (args.len != 1) return error.InvalidArgument;
-                return switch (args[0]) {
+                return .{ .val = switch (args[0]) {
                     .string => |s| .{ .int = @intCast(s.len) },
                     .tuple => |t| .{ .int = @intCast(t.len) },
                     .struct_val => |f| .{ .int = @intCast(f.len) },
-                    else => error.TypeError,
-                };
+                    else => return error.TypeError,
+                } };
             },
             .type_of => {
                 if (args.len != 1) return error.InvalidArgument;
-                return .{ .string = args[0].typeName() };
+                return .{ .val = .{ .string = args[0].typeName() } };
             },
             .log => {
                 if (args.len != 1) return error.InvalidArgument;
@@ -540,7 +741,45 @@ pub const Evaluator = struct {
                 try self.build_logs.append(self.allocator, msg);
                 self.stderr.print("[build] {s}\n", .{msg}) catch return error.OutOfMemory;
                 self.stderr.flush() catch return error.OutOfMemory;
-                return .unit;
+                return .{ .val = .unit };
+            },
+            .assert => {
+                if (args.len < 1 or args.len > 2) return error.InvalidArgument;
+                const ok = switch (args[0]) {
+                    .bool => |b| b,
+                    else => return error.TypeError,
+                };
+                if (!ok) {
+                    const msg: Value = if (args.len == 2) args[1] else .{ .string = "assertion failed" };
+                    return .{ .val = .unit, .flow = .{ .fail = msg } };
+                }
+                return .{ .val = .unit };
+            },
+            .syscall => {
+                if (args.len < 1 or args.len > 7) return error.InvalidArgument;
+                if (builtin_info.os.tag != .linux or builtin_info.cpu.arch != .x86_64) {
+                    return error.UnsupportedPlatform;
+                }
+                var regs: [7]usize = .{ 0, 0, 0, 0, 0, 0, 0 };
+                for (args, 0..) |a, i| {
+                    regs[i] = switch (a) {
+                        .int => |iv| @bitCast(@as(isize, @intCast(iv))),
+                        .string => |s| @intFromPtr(s.ptr),
+                        else => return error.TypeError,
+                    };
+                }
+                const ret: isize = asm volatile ("syscall"
+                    : [ret] "={rax}" (-> isize),
+                    : [num] "{rax}" (regs[0]),
+                      [a1] "{rdi}" (regs[1]),
+                      [a2] "{rsi}" (regs[2]),
+                      [a3] "{rdx}" (regs[3]),
+                      [a4] "{r10}" (regs[4]),
+                      [a5] "{r8}" (regs[5]),
+                      [a6] "{r9}" (regs[6]),
+                    : .{ .rcx = true, .r11 = true, .memory = true }
+                );
+                return .{ .val = .{ .int = @as(i128, ret) } };
             },
         }
     }
@@ -564,23 +803,23 @@ pub const Evaluator = struct {
         };
     }
 
-    fn evalBinary(self: *Evaluator, op: ast.BinaryOp, left: Value, right: Value) EvalError!Value {
+    fn evalBinary(self: *Evaluator, op: ast.BinaryOp, left: Value, right: Value) EvalError!EvalResult {
         switch (op) {
-            .eq => return .{ .bool = left.eql(right) },
-            .neq => return .{ .bool = !left.eql(right) },
+            .eq => return .{ .val = .{ .bool = left.eql(right) } },
+            .neq => return .{ .val = .{ .bool = !left.eql(right) } },
             .@"and" => {
-                if (left == .bool and right == .bool) return .{ .bool = left.bool and right.bool };
-                if (left == .int and right == .int) return .{ .int = left.int & right.int };
+                if (left == .bool and right == .bool) return .{ .val = .{ .bool = left.bool and right.bool } };
+                if (left == .int and right == .int) return .{ .val = .{ .int = left.int & right.int } };
                 return error.TypeError;
             },
             .@"or" => {
-                if (left == .bool and right == .bool) return .{ .bool = left.bool or right.bool };
-                if (left == .int and right == .int) return .{ .int = left.int | right.int };
+                if (left == .bool and right == .bool) return .{ .val = .{ .bool = left.bool or right.bool } };
+                if (left == .int and right == .int) return .{ .val = .{ .int = left.int | right.int } };
                 return error.TypeError;
             },
             .xor => {
-                if (left == .bool and right == .bool) return .{ .bool = left.bool != right.bool };
-                if (left == .int and right == .int) return .{ .int = left.int ^ right.int };
+                if (left == .bool and right == .bool) return .{ .val = .{ .bool = left.bool != right.bool } };
+                if (left == .int and right == .int) return .{ .val = .{ .int = left.int ^ right.int } };
                 return error.TypeError;
             },
             .add => {
@@ -588,38 +827,38 @@ pub const Evaluator = struct {
                     const out = try self.allocator.alloc(u8, left.string.len + right.string.len);
                     @memcpy(out[0..left.string.len], left.string);
                     @memcpy(out[left.string.len..], right.string);
-                    return .{ .string = out };
+                    return .{ .val = .{ .string = out } };
                 }
-                if (left == .int and right == .int) return .{ .int = left.int + right.int };
-                if (isNumber(left) and isNumber(right)) return .{ .float = toFloat(left) + toFloat(right) };
+                if (left == .int and right == .int) return .{ .val = .{ .int = left.int + right.int } };
+                if (isNumber(left) and isNumber(right)) return .{ .val = .{ .float = toFloat(left) + toFloat(right) } };
                 return error.TypeError;
             },
             .sub => {
-                if (left == .int and right == .int) return .{ .int = left.int - right.int };
-                if (isNumber(left) and isNumber(right)) return .{ .float = toFloat(left) - toFloat(right) };
+                if (left == .int and right == .int) return .{ .val = .{ .int = left.int - right.int } };
+                if (isNumber(left) and isNumber(right)) return .{ .val = .{ .float = toFloat(left) - toFloat(right) } };
                 return error.TypeError;
             },
             .mul => {
-                if (left == .int and right == .int) return .{ .int = left.int * right.int };
-                if (isNumber(left) and isNumber(right)) return .{ .float = toFloat(left) * toFloat(right) };
+                if (left == .int and right == .int) return .{ .val = .{ .int = left.int * right.int } };
+                if (isNumber(left) and isNumber(right)) return .{ .val = .{ .float = toFloat(left) * toFloat(right) } };
                 return error.TypeError;
             },
             .div => {
                 if (left == .int and right == .int) {
-                    if (right.int == 0) return error.DivisionByZero;
-                    return .{ .int = @divTrunc(left.int, right.int) };
+                    if (right.int == 0) return .{ .val = .unit, .flow = .{ .fail = .{ .string = "division by zero" } } };
+                    return .{ .val = .{ .int = @divTrunc(left.int, right.int) } };
                 }
                 if (isNumber(left) and isNumber(right)) {
                     const r = toFloat(right);
-                    if (r == 0.0) return error.DivisionByZero;
-                    return .{ .float = toFloat(left) / r };
+                    if (r == 0.0) return .{ .val = .unit, .flow = .{ .fail = .{ .string = "division by zero" } } };
+                    return .{ .val = .{ .float = toFloat(left) / r } };
                 }
                 return error.TypeError;
             },
             .mod => {
                 if (left == .int and right == .int) {
-                    if (right.int == 0) return error.DivisionByZero;
-                    return .{ .int = @rem(left.int, right.int) };
+                    if (right.int == 0) return .{ .val = .unit, .flow = .{ .fail = .{ .string = "modulo by zero" } } };
+                    return .{ .val = .{ .int = @rem(left.int, right.int) } };
                 }
                 return error.TypeError;
             },
@@ -627,17 +866,43 @@ pub const Evaluator = struct {
                 if (!isNumber(left) or !isNumber(right)) return error.TypeError;
                 const l = toFloat(left);
                 const r = toFloat(right);
-                return .{ .bool = switch (op) {
+                return .{ .val = .{ .bool = switch (op) {
                     .lt => l < r,
                     .gt => l > r,
                     .lte => l <= r,
                     .gte => l >= r,
                     else => unreachable,
-                } };
+                } } };
             },
         }
     }
 };
+
+fn bindMultiple(env: *Env, names: []const []const u8, val: Value, is_const: bool, define_new: bool) EvalError!void {
+    switch (val) {
+        .tuple => |items| {
+            if (items.len < names.len) return error.InvalidArgument;
+            for (names, 0..) |name, i| {
+                if (define_new) {
+                    try env.define(name, items[i], is_const, true);
+                } else {
+                    try env.assign(name, items[i]);
+                }
+            }
+        },
+        .struct_val => |fields| {
+            if (fields.len < names.len) return error.InvalidArgument;
+            for (names, 0..) |name, i| {
+                if (define_new) {
+                    try env.define(name, fields[i].value, is_const, true);
+                } else {
+                    try env.assign(name, fields[i].value);
+                }
+            }
+        },
+        else => return error.TypeError,
+    }
+}
 
 fn isNumber(v: Value) bool {
     return v == .int or v == .float;
@@ -729,4 +994,92 @@ test "eval break^, continue^, escape^, and comptime ! inheritance" {
     try std.testing.expectEqual(@as(i128, 15), result.tuple[0].tuple[0].int);
     try std.testing.expectEqual(@as(i128, 10), result.tuple[0].tuple[1].int);
     try std.testing.expectEqual(@as(i128, 77), result.tuple[1].int);
+}
+
+test "eval procedures, multi-returns, failure propagation, if/logic/check, assert" {
+    const lexer = @import("lexer.zig");
+    const parser_mod = @import("parser.zig");
+
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const src =
+        \\proc divmod(a: int, b: int) -> q: int, r: int {
+        \\    return a / b, a % b;
+        \\}
+        \\const res = divmod[17, 5];
+        \\assert res.q == 3, "expected q == 3";
+        \\assert res.r == 2;
+        \\const q, r = divmod[b = 4, 13];
+        \\assert q == 3 and r == 1;
+        \\const ok = logic divmod[10, 0];
+        \\assert ok == false;
+        \\const fallback = if divmod[10, 0] { 1 } else { 99 };
+        \\assert fallback == 99;
+        \\const checked = if check (1 == 1) { 7 } else { 8 };
+        \\assert checked == 7;
+        \\const lazy_proc = proc { return 123; };
+        \\assert lazy_proc() == 123;
+        \\(res.q, res.r, fallback, checked)
+    ;
+
+    const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
+    var p = parser_mod.Parser.init(alloc, src, tokens);
+    const prog = try p.parseProgram();
+
+    var out_aw: std.Io.Writer.Allocating = .init(alloc);
+    defer out_aw.deinit();
+    var err_aw: std.Io.Writer.Allocating = .init(alloc);
+    defer err_aw.deinit();
+
+    var ev = Evaluator.init(alloc, &out_aw.writer, &err_aw.writer);
+    const result = try ev.runProgram(prog);
+
+    try std.testing.expectEqual(@as(i128, 3), result.tuple[0].int);
+    try std.testing.expectEqual(@as(i128, 2), result.tuple[1].int);
+    try std.testing.expectEqual(@as(i128, 99), result.tuple[2].int);
+    try std.testing.expectEqual(@as(i128, 7), result.tuple[3].int);
+}
+
+test "eval abc() panics on failure and direct linux amd64 syscall" {
+    const lexer = @import("lexer.zig");
+    const parser_mod = @import("parser.zig");
+
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    // 1. abc() must panic on failure
+    {
+        const src =
+            \\proc boom() -> int { return 1 / 0; }
+            \\boom()
+        ;
+        const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
+        var p = parser_mod.Parser.init(alloc, src, tokens);
+        const prog = try p.parseProgram();
+        var out_aw: std.Io.Writer.Allocating = .init(alloc);
+        defer out_aw.deinit();
+        var err_aw: std.Io.Writer.Allocating = .init(alloc);
+        defer err_aw.deinit();
+        var ev = Evaluator.init(alloc, &out_aw.writer, &err_aw.writer);
+        try std.testing.expectError(error.Panic, ev.runProgram(prog));
+        try std.testing.expectEqualStrings("panic: division by zero\n", err_aw.written());
+    }
+
+    // 2. Linux amd64 syscall: getpid (39)
+    if (builtin_info.os.tag == .linux and builtin_info.cpu.arch == .x86_64) {
+        const src = "syscall(39)";
+        const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
+        var p = parser_mod.Parser.init(alloc, src, tokens);
+        const prog = try p.parseProgram();
+        var out_aw: std.Io.Writer.Allocating = .init(alloc);
+        defer out_aw.deinit();
+        var err_aw: std.Io.Writer.Allocating = .init(alloc);
+        defer err_aw.deinit();
+        var ev = Evaluator.init(alloc, &out_aw.writer, &err_aw.writer);
+        const pid = try ev.runProgram(prog);
+        try std.testing.expect(pid.int > 0);
+    }
 }
