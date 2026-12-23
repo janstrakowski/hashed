@@ -211,16 +211,15 @@ static void audio_trigger_impact(float speed, uint64_t now) {
     v->gain = gain;
     float r1 = (audio_noise() + 1.0f) * 0.5f;
     float r2 = (audio_noise() + 1.0f) * 0.5f;
-    // Physically scaled for a solid 16 mm (~5 g) acrylic/resin die on a hard table:
-    // - Die elastic modes are ultrasonic (c / 2L ~ 84 kHz), so audible sound is the
-    //   ultra-short Hertzian contact "tick" + tight high-mid table impulse (no hollow boom!).
-    v->thud_f = 280.0f + r1 * 170.0f;       // small tight table tap (not big-toy boom)
-    v->crack_f = 1850.0f + r2 * 1350.0f;    // ultra-short hard-plastic "tik" (~3 ms)
-    v->bp_freq = (2600.0f + r1 * 3800.0f) / (float)AUDIO_SR; // crisp 2.6-6.4 kHz contact tick
-    v->bp_q = 0.55f + r2 * 0.30f;           // dry, non-ringy
+    // Slightly inelastic 16 mm solid acrylic die on a matte table:
+    // warmer/less peaky contact spectrum, softer gentle bounces, no razor-sharp spike.
+    v->gain = powf(gain, 1.35f);
+    v->thud_f = 220.0f + r1 * 130.0f;       // muted low-mid table absorption
+    v->crack_f = 980.0f + r2 * 640.0f;      // warm damped plastic tap (not bright/peaky)
+    v->bp_freq = (1600.0f + r1 * 2000.0f) / (float)AUDIO_SR; // warmer 1.6-3.6 kHz clack
+    v->bp_q = 0.72f + r2 * 0.35f;           // rounder, less sharp/peaky
     v->burst_env = 1.0f;
-    // Quick edge-to-face micro-bounce tap on harder impacts
-    v->tap2_time = (gain > 0.20f) ? (0.004f + r2 * 0.006f) : 99.0f;
+    v->tap2_time = (gain > 0.22f) ? (0.005f + r2 * 0.007f) : 99.0f;
     v->tap2_done = false;
     pthread_mutex_unlock(&g_audio_mu);
 }
@@ -268,31 +267,35 @@ static void *audio_thread_fn(void *arg) {
                     v->burst_env = 0.38f;
                 }
 
-                // 1. Quiet, tight table-surface impulse (~10 ms, zero hollow boom)
+                // Softened attack ramp (~0.35 ms) avoids razor-sharp elastic spike
+                float att = fminf(v->age * 2800.0f, 1.0f);
+
+                // 1. Muted, damped table-surface absorption (~14 ms)
                 v->thud_phase += two_pi * v->thud_f * inv_sr;
-                float thud_env = expf(-240.0f * v->age);
-                sample += sinf(v->thud_phase) * thud_env * 0.22f;
+                float thud_env = expf(-190.0f * v->age) * att;
+                sample += sinf(v->thud_phase) * thud_env * 0.28f;
 
-                // 2. Ultra-short solid-plastic "tik" (~3 ms, zero glassy ring)
+                // 2. Warm damped plastic tap (~5 ms)
                 v->crack_phase += two_pi * v->crack_f * inv_sr;
-                float crack_env = expf(-680.0f * v->age);
-                sample += sinf(v->crack_phase) * crack_env * 0.28f;
+                float crack_env = expf(-460.0f * v->age) * att;
+                sample += sinf(v->crack_phase) * crack_env * 0.22f;
 
-                // 3. Crisp Hertzian contact noise tick (~1.2 ms, 2.6-6.4 kHz)
+                // 3. Rounder bandpass-filtered noise clack (~2 ms, 1.6-3.6 kHz)
                 if (v->burst_env > 0.002f) {
                     float n = audio_noise();
                     float f = two_pi * v->bp_freq;
-                    if (f > 0.80f) f = 0.80f;
+                    if (f > 0.70f) f = 0.70f;
                     v->bp_low += f * v->bp_band;
                     float high = n - v->bp_low - v->bp_q * v->bp_band;
                     v->bp_band += f * high;
-                    sample += (v->bp_band * 1.25f + high * 0.35f) * v->burst_env;
-                    v->burst_env *= 0.968f; // ~1.2 ms decay @ 48 kHz
+                    sample += (v->bp_band * 1.05f + high * 0.12f) * v->burst_env * att;
+                    v->burst_env *= 0.980f; // ~2 ms decay @ 48 kHz
                 }
 
-                out += sample * v->gain;
+                // Gentle inelastic soft compression tames harsh peaks
+                out += tanhf(sample * 1.25f) * v->gain * 0.85f;
                 v->age += inv_sr;
-                if (v->age > 0.040f) v->active = false;
+                if (v->age > 0.048f) v->active = false;
             }
 
             // Soft throw air whoosh
