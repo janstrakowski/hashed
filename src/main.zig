@@ -1,4 +1,9 @@
 const std = @import("std");
+const lexer = @import("lexer.zig");
+const ast = @import("ast.zig");
+const parser_mod = @import("parser.zig");
+const value = @import("value.zig");
+const eval = @import("eval.zig");
 
 const ns_per_s: u128 = std.time.ns_per_s;
 const s_per_min: u128 = 60;
@@ -27,15 +32,133 @@ pub fn writeElapsed(w: *std.Io.Writer, ns_signed: i96) std.Io.Writer.Error!void 
     try w.print("{d}.{d:0>9}s", .{ seconds, rem_ns });
 }
 
+fn readSource(io: std.Io, allocator: std.mem.Allocator, path: []const u8) ![]u8 {
+    return try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .unlimited);
+}
+
+fn printUsage(w: *std.Io.Writer) !void {
+    try w.writeAll(
+        \\Usage:
+        \\  hashed <file.hd>         Run a Hashed source file (executes build & ! comptime)
+        \\  hashed run <file.hd>     Run a Hashed source file
+        \\  hashed build <file.hd>   Execute only global build { ... } blocks at compile time
+        \\  hashed tokens <file.hd>  Print lexer tokens
+        \\  hashed ast <file.hd>     Print parsed AST
+        \\
+    );
+    try w.flush();
+}
+
 pub fn main(init: std.process.Init) !void {
     const start = std.Io.Timestamp.now(init.io, .awake);
 
-    var stdout_buffer: [256]u8 = undefined;
+    var stdout_buffer: [1024]u8 = undefined;
     var stdout_writer: std.Io.File.Writer = .init(.stdout(), init.io, &stdout_buffer);
     const stdout = &stdout_writer.interface;
 
-    try stdout.writeAll("Hello, world!\n");
-    try stdout.flush();
+    var stderr_buffer: [1024]u8 = undefined;
+    var stderr_writer: std.Io.File.Writer = .init(.stderr(), init.io, &stderr_buffer);
+    const stderr = &stderr_writer.interface;
+
+    const alloc = init.arena.allocator();
+    const args = try init.minimal.args.toSlice(alloc);
+
+    if (args.len < 2) {
+        try printUsage(stdout);
+    } else {
+        const mode: enum { run, build, tokens, ast } = if (std.mem.eql(u8, args[1], "run"))
+            .run
+        else if (std.mem.eql(u8, args[1], "build"))
+            .build
+        else if (std.mem.eql(u8, args[1], "tokens"))
+            .tokens
+        else if (std.mem.eql(u8, args[1], "ast"))
+            .ast
+        else
+            .run;
+
+        const file_path = if (mode == .run and !std.mem.eql(u8, args[1], "run"))
+            args[1]
+        else if (args.len >= 3)
+            args[2]
+        else {
+            try printUsage(stderr);
+            return error.MissingFileArgument;
+        };
+
+        const source = try readSource(init.io, alloc, file_path);
+        const tokens = try lexer.Lexer.tokenizeAll(alloc, source);
+
+        switch (mode) {
+            .tokens => {
+                for (tokens) |tok| {
+                    try stdout.print("{d}:{d} {s} \"{s}\"\n", .{
+                        tok.line,
+                        tok.col,
+                        @tagName(tok.tag),
+                        tok.slice(source),
+                    });
+                }
+                try stdout.flush();
+            },
+            .ast => {
+                var p = parser_mod.Parser.init(alloc, source, tokens);
+                const prog = p.parseProgram() catch |err| {
+                    try stderr.print("Parse error at {d}:{d}: {s}\n", .{
+                        p.error_line,
+                        p.error_col,
+                        p.error_msg orelse @errorName(err),
+                    });
+                    try stderr.flush();
+                    return err;
+                };
+                for (prog.build_blocks) |bb| {
+                    try ast.dumpExpr(stdout, bb, 0);
+                }
+                for (prog.exprs) |expr| {
+                    try ast.dumpExpr(stdout, expr, 0);
+                }
+                try stdout.flush();
+            },
+            .build => {
+                var p = parser_mod.Parser.init(alloc, source, tokens);
+                const prog = p.parseProgram() catch |err| {
+                    try stderr.print("Parse error at {d}:{d}: {s}\n", .{
+                        p.error_line,
+                        p.error_col,
+                        p.error_msg orelse @errorName(err),
+                    });
+                    try stderr.flush();
+                    return err;
+                };
+                var ev = eval.Evaluator.init(alloc, stdout, stderr);
+                const build_only: ast.Program = .{
+                    .build_blocks = prog.build_blocks,
+                    .exprs = &.{},
+                };
+                _ = try ev.runProgram(build_only);
+            },
+            .run => {
+                var p = parser_mod.Parser.init(alloc, source, tokens);
+                const prog = p.parseProgram() catch |err| {
+                    try stderr.print("Parse error at {d}:{d}: {s}\n", .{
+                        p.error_line,
+                        p.error_col,
+                        p.error_msg orelse @errorName(err),
+                    });
+                    try stderr.flush();
+                    return err;
+                };
+                var ev = eval.Evaluator.init(alloc, stdout, stderr);
+                const result = try ev.runProgram(prog);
+                if (result != .unit) {
+                    try result.format(stdout);
+                    try stdout.writeByte('\n');
+                    try stdout.flush();
+                }
+            },
+        }
+    }
 
     const finish = std.Io.Timestamp.now(init.io, .awake);
     const elapsed = start.durationTo(finish);
@@ -44,6 +167,12 @@ pub fn main(init: std.process.Init) !void {
     try writeElapsed(stdout, elapsed.toNanoseconds());
     try stdout.writeAll("\n");
     try stdout.flush();
+}
+
+test {
+    _ = lexer;
+    _ = parser_mod;
+    _ = eval;
 }
 
 test "writeElapsed formats sub-minute, minute, hour, and day durations" {
