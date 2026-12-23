@@ -1,39 +1,312 @@
-// Hashed shaders for the 3D rounded-corner dice scene.
-// Compiled to SPIR-V 1.3 via `hashed spirv examples/dice/shaders.hd --stage <stage> --entry <proc>`.
+// Official Hashed shaders for the 3D rounded-corner dice scene.
+// Compiled directly from this Hashed AST to SPIR-V 1.3 via `hashed spirv`.
 
 proc die_vert() {
-    const pos = vec3(0.0, 1.0, 0.0);
-    const nrm = normalize(vec3(0.2, 0.9, 0.3));
-    const rim = dot(nrm, normalize(vec3(0.0, 1.0, 0.0)));
-    const out_pos = scale_vec(pos, rim);
+    const pos = in_vec3(0);
+    const nrm = in_vec3(1);
+    const mvp = push_mat4(0);
+    const model = push_mat4(64);
+    const pos4 = vec4(pos.x, pos.y, pos.z, 1.0);
+    const nrm4 = vec4(nrm.x, nrm.y, nrm.z, 0.0);
+    const wp4 = model * pos4;
+    const wn4 = model * nrm4;
+    set_position(mvp * pos4);
+    out_vec3(0, pos);
+    out_vec3(1, nrm);
+    out_vec3(2, wp4.xyz);
+    out_vec3(3, normalize(wn4.xyz));
+}
+
+proc pip_circle(uv: vec2, cx: float, cy: float, r: float) -> float {
+    const c = vec2(cx, cy);
+    const d = length(uv - c);
+    const aa = max(fwidth(d) * 1.25, 0.004);
+    return 1.0 - smoothstep(r - aa, r + aa, d);
 }
 
 proc die_frag() {
-    const normal = normalize(vec3(0.0, 1.0, 0.2));
-    const light_dir = normalize(vec3(0.0, 1.0, 0.0));
-    const view_dir = normalize(vec3(0.0, 0.6, 0.8));
-    const ndl = max(dot(normal, light_dir), 0.0);
-    const refl = reflect(light_dir, normal);
-    const spec = pow(max(dot(refl, view_dir), 0.0), 32.0);
-    const base_color = vec3(0.92, 0.90, 0.86);
-    const lit = scale_vec(base_color, ndl);
-    const final_rgb = lit + scale_vec(vec3(1.0, 0.98, 0.94), spec);
+    const lp = in_vec3(0);
+    const ln = in_vec3(1);
+    const wp = in_vec3(2);
+    const wn_raw = in_vec3(3);
+    const params = push_vec4(128);
+
+    const ax = abs(ln.x);
+    const ay = abs(ln.y);
+    const az = abs(ln.z);
+    const is_y = (ay >= ax) and (ay >= az);
+    const is_x = (ax >= ay) and (ax >= az);
+
+    const uv_py = vec2(lp.x, lp.z);
+    const uv_ny = vec2(lp.x, -lp.z);
+    const uv_px = vec2(-lp.z, lp.y);
+    const uv_nx = vec2(lp.z, lp.y);
+    const uv_pz = vec2(lp.x, lp.y);
+    const uv_nz = vec2(-lp.x, lp.y);
+
+    const face_y = select(ln.y > 0.0, 1, 6);
+    const uv_y = select(ln.y > 0.0, uv_py, uv_ny);
+    const face_x = select(ln.x > 0.0, 2, 5);
+    const uv_x = select(ln.x > 0.0, uv_px, uv_nx);
+    const face_z = select(ln.z > 0.0, 3, 4);
+    const uv_z = select(ln.z > 0.0, uv_pz, uv_nz);
+
+    const face = select(is_y, face_y, select(is_x, face_x, face_z));
+    const uv = select(is_y, uv_y, select(is_x, uv_x, uv_z));
+    const face_flat = select(is_y, ay, select(is_x, ax, az));
+
+    const r = 0.095;
+    const o = 0.24;
+    const m1 = pip_circle(uv, 0.0, 0.0, r * 1.25);
+    const m2 = max(pip_circle(uv, -o, -o, r), pip_circle(uv, o, o, r));
+    const m3 = max(m2, pip_circle(uv, 0.0, 0.0, r));
+    const m4a = max(pip_circle(uv, -o, -o, r), pip_circle(uv, o, -o, r));
+    const m4b = max(pip_circle(uv, -o, o, r), pip_circle(uv, o, o, r));
+    const m4 = max(m4a, m4b);
+    const m5 = max(m4, pip_circle(uv, 0.0, 0.0, r));
+    const m6 = max(max(m4, pip_circle(uv, -o, 0.0, r)), pip_circle(uv, o, 0.0, r));
+
+    const p1 = select(face == 1, m1, 0.0);
+    const p2 = select(face == 2, m2, p1);
+    const p3 = select(face == 3, m3, p2);
+    const p4 = select(face == 4, m4, p3);
+    const p5 = select(face == 5, m5, p4);
+    const pip_raw = select(face == 6, m6, p5);
+
+    const bevel_mask = smoothstep(0.88, 0.96, face_flat);
+    const pip = pip_raw * bevel_mask;
+
+    const ivory = vec3(0.92, 0.89, 0.83);
+    const red_pip = vec3(0.72, 0.12, 0.12);
+    const dark_pip = vec3(0.06, 0.06, 0.07);
+    const pip_col = select(face == 1, red_pip, dark_pip);
+    const albedo = mix(ivory, pip_col, vec3(pip, pip, pip));
+
+    const is_refl = params.x > 0.5;
+    const n_pos = normalize(wn_raw);
+    const N = select(is_refl, -n_pos, n_pos);
+
+    const spot_pos = vec3(0.0, 5.2, 0.3);
+    const l_vec = spot_pos - wp;
+    const dist = length(l_vec);
+    const L = l_vec * (1.0 / max(dist, 0.001));
+    const cam_pos = vec3(0.0, 3.1, 6.2);
+    const V = normalize(cam_pos - wp);
+    const H = normalize(L + V);
+
+    const spot_dir = normalize(vec3(0.0, -1.0, -0.05));
+    const spot_cos = dot(-L, spot_dir);
+    const cone = smoothstep(0.68, 0.94, spot_cos);
+    const atten = 1.0 / (1.0 + 0.055 * dist * dist);
+    const light_int = cone * atten * 3.1;
+
+    const ndl = max(dot(N, L), 0.0);
+    const ndh = max(dot(N, H), 0.0);
+    const spec_pow = mix(48.0, 12.0, pip);
+    const spec_str = mix(0.65, 0.12, pip);
+    const spec = pow(ndh, spec_pow) * spec_str;
+    const fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0) * 0.25;
+
+    const ambient = albedo * vec3(0.015, 0.016, 0.024);
+    const spot_col = vec3(1.0, 0.96, 0.90);
+    const diff_spec = albedo * ndl + spot_col * spec;
+    const lit = (diff_spec * spot_col) * light_int;
+    const rim = vec3(0.55, 0.60, 0.72) * (fresnel * (0.25 + light_int * 0.5));
+    const raw_col = ambient + lit + rim;
+    const tm = raw_col / (raw_col + vec3(1.0, 1.0, 1.0));
+    const g = 1.0 / 2.2;
+    const color = pow(max(tm, vec3(0.0, 0.0, 0.0)), vec3(g, g, g));
+
+    const hfade = clamp(1.0 - abs(wp.y) * 0.42, 0.0, 1.0);
+    const refl_alpha = params.y * hfade * hfade * 0.24;
+    const refl_col = color * vec3(0.75, 0.78, 0.86);
+    const final_col = select(is_refl, refl_col, color);
+    const final_alpha = select(is_refl, refl_alpha, params.y);
+    out_vec4(0, vec4(final_col.x, final_col.y, final_col.z, final_alpha));
+}
+
+proc plane_vert() {
+    const pos = in_vec3(0);
+    const mvp = push_mat4(0);
+    const model = push_mat4(64);
+    const pos4 = vec4(pos.x, pos.y, pos.z, 1.0);
+    const wp4 = model * pos4;
+    set_position(mvp * pos4);
+    out_vec3(0, wp4.xyz);
+    out_vec3(1, vec3(0.0, 1.0, 0.0));
 }
 
 proc plane_frag() {
-    const world_pos = vec3(0.0, 0.0, 0.0);
-    const spot_pos = vec3(0.0, 5.0, 0.0);
-    const to_spot = normalize(spot_pos - world_pos);
-    const spot_cos = dot(to_spot, vec3(0.0, 1.0, 0.0));
-    const cone = smoothstep(0.65, 0.92, spot_cos);
-    const albedo = vec3(0.03, 0.03, 0.035);
-    const reflection_tint = vec3(0.08, 0.08, 0.09);
-    const floor_rgb = scale_vec(albedo + reflection_tint, cone);
+    const wp = in_vec3(0);
+    const params = push_vec4(128);
+    const N = vec3(0.0, 1.0, 0.0);
+    const spot_pos = vec3(0.0, 5.2, 0.3);
+    const l_vec = spot_pos - wp;
+    const dist = length(l_vec);
+    const L = l_vec * (1.0 / max(dist, 0.001));
+    const cam_pos = vec3(0.0, 3.1, 6.2);
+    const V = normalize(cam_pos - wp);
+    const H = normalize(L + V);
+
+    const spot_dir = normalize(vec3(0.0, -1.0, -0.05));
+    const spot_cos = dot(-L, spot_dir);
+    const cone = smoothstep(0.60, 0.96, spot_cos);
+    const atten = 1.0 / (1.0 + 0.06 * dist * dist);
+    const light_int = cone * atten * 3.0;
+
+    const dd = wp.xz - params.xz;
+    const h = max(params.y - 0.5, 0.0);
+    const sr = 0.62 + h * 0.28;
+    const sf = smoothstep(0.22, sr, length(dd));
+    const st = clamp(1.0 - h * 0.16, 0.0, 1.0);
+    const s_raw = mix(0.16, 1.0, mix(1.0, sf, st));
+    const shadow = select(params.w > 0.5, s_raw, 1.0);
+
+    const edge_fade = 1.0 - smoothstep(10.0, 28.0, length(wp.xz));
+    const albedo = vec3(0.032, 0.033, 0.038);
+    const ndl = max(dot(N, L), 0.0);
+    const spec = pow(max(dot(N, H), 0.0), 12.0) * 0.056;
+    const spot_col = vec3(1.0, 0.96, 0.90);
+    const amb = albedo * vec3(0.015, 0.015, 0.022);
+    const diff_spec = albedo * ndl + spot_col * spec;
+    const raw_col = amb + (diff_spec * spot_col) * (light_int * shadow * edge_fade);
+    const tm = raw_col / (raw_col + vec3(1.0, 1.0, 1.0));
+    const g = 1.0 / 2.2;
+    const color = pow(max(tm, vec3(0.0, 0.0, 0.0)), vec3(g, g, g));
+    out_vec4(0, vec4(color.x, color.y, color.z, 0.80));
+}
+
+proc hud_vert() {
+    const idx = vertex_index();
+    const x = select(idx == 1, 3.0, -1.0);
+    const y = select(idx == 2, 3.0, -1.0);
+    set_position(vec4(x, y, 0.0, 1.0));
+}
+
+proc glyph_row(ch: int, py: int) -> int {
+    const hi0 = u32(0);
+    const lo0 = u32(0);
+    const hi1 = select(ch == 48, u32(0x0E111315), hi0); const lo1 = select(ch == 48, u32(0x0019110E), lo0);
+    const hi2 = select(ch == 49, u32(0x040C0404), hi1); const lo2 = select(ch == 49, u32(0x0004040E), lo1);
+    const hi3 = select(ch == 50, u32(0x0E110102), hi2); const lo3 = select(ch == 50, u32(0x0004081F), lo2);
+    const hi4 = select(ch == 51, u32(0x1F020402), hi3); const lo4 = select(ch == 51, u32(0x0001110E), lo3);
+    const hi5 = select(ch == 52, u32(0x02060A12), hi4); const lo5 = select(ch == 52, u32(0x001F0202), lo4);
+    const hi6 = select(ch == 53, u32(0x1F101E01), hi5); const lo6 = select(ch == 53, u32(0x0001110E), lo5);
+    const hi7 = select(ch == 54, u32(0x0608101E), hi6); const lo7 = select(ch == 54, u32(0x0011110E), lo6);
+    const hi8 = select(ch == 55, u32(0x1F010204), hi7); const lo8 = select(ch == 55, u32(0x00080808), lo7);
+    const hi9 = select(ch == 56, u32(0x0E11110E), hi8); const lo9 = select(ch == 56, u32(0x0011110E), lo8);
+    const hiA = select(ch == 57, u32(0x0E11110F), hi9); const loA = select(ch == 57, u32(0x0001020C), lo9);
+    const hiB = select(ch == 65, u32(0x0E11111F), hiA); const loB = select(ch == 65, u32(0x00111111), loA);
+    const hiC = select(ch == 67, u32(0x0E111010), hiB); const loC = select(ch == 67, u32(0x0010110E), loB);
+    const hiD = select(ch == 68, u32(0x1E111111), hiC); const loD = select(ch == 68, u32(0x0011111E), loC);
+    const hiE = select(ch == 69, u32(0x1F10101E), hiD); const loE = select(ch == 69, u32(0x0010101F), loD);
+    const hiF = select(ch == 70, u32(0x1F10101E), hiE); const loF = select(ch == 70, u32(0x00101010), loE);
+    const hiG = select(ch == 71, u32(0x0E111017), hiF); const loG = select(ch == 71, u32(0x0011110F), loF);
+    const hiH = select(ch == 72, u32(0x1111111F), hiG); const loH = select(ch == 72, u32(0x00111111), loG);
+    const hiI = select(ch == 73, u32(0x0E040404), hiH); const loI = select(ch == 73, u32(0x0004040E), loH);
+    const hiK = select(ch == 75, u32(0x11121418), hiI); const loK = select(ch == 75, u32(0x00141211), loI);
+    const hiL = select(ch == 76, u32(0x10101010), hiK); const loL = select(ch == 76, u32(0x0010101F), loK);
+    const hiO = select(ch == 79, u32(0x0E111111), hiL); const loO = select(ch == 79, u32(0x0011110E), loL);
+    const hiP = select(ch == 80, u32(0x1E11111E), hiO); const loP = select(ch == 80, u32(0x00101010), loO);
+    const hiR = select(ch == 82, u32(0x1E11111E), hiP); const loR = select(ch == 82, u32(0x00141211), loP);
+    const hiS = select(ch == 83, u32(0x0F10100E), hiR); const loS = select(ch == 83, u32(0x0001011E), loR);
+    const hiT = select(ch == 84, u32(0x1F040404), hiS); const loT = select(ch == 84, u32(0x00040404), loS);
+    const hiCL = select(ch == 58, u32(0x000C0C00), hiT); const loCL = select(ch == 58, u32(0x000C0C00), loT);
+    const hiAM = select(ch == 38, u32(0x0C121408), hiCL); const loAM = select(ch == 38, u32(0x0015120D), loCL);
+    const rt = bit_and(shr(hiAM, (3 - py) * 8), u32(0x1F));
+    const rb = bit_and(shr(loAM, (6 - py) * 8), u32(0x1F));
+    return select(py < 4, rt, rb);
+}
+
+proc hud_pixel(row: int, px: int, lx: int, ly: int, ci: int, max_len: int) -> float {
+    const bit = bit_and(shr(row, 4 - px), u32(1));
+    const ok = (ly >= 0) and (ly < 7) and (lx >= 0) and (px < 5) and (ci < max_len) and (bit != u32(0));
+    return select(ok, 1.0, 0.0);
 }
 
 proc hud_frag() {
-    const fg = vec3(0.85, 0.88, 0.92);
-    const bg = vec3(0.01, 0.01, 0.015);
-    const alpha = vec3(0.85, 0.85, 0.85);
-    const out_rgb = mix(bg, fg, alpha);
+    const fc = frag_coord();
+    const screen = push_vec4(0);
+    const fx = fc.x;
+    const fy = fc.y;
+
+    // Line 1: "LEFT CLICK: DROP & ROLL DICE"
+    const lx1 = to_int(floor((fx - 28.0) / 2.0));
+    const ly1 = to_int(floor((fy - 26.0) / 2.0));
+    const ci1 = lx1 / 6;
+    const px1 = lx1 % 6;
+    const c1_0 = select(ci1 == 0, 76, 32);
+    const c1_1 = select(ci1 == 1, 69, c1_0);
+    const c1_2 = select(ci1 == 2, 70, c1_1);
+    const c1_3 = select(ci1 == 3, 84, c1_2);
+    const c1_5 = select(ci1 == 5, 67, c1_3);
+    const c1_6 = select(ci1 == 6, 76, c1_5);
+    const c1_7 = select(ci1 == 7, 73, c1_6);
+    const c1_8 = select(ci1 == 8, 67, c1_7);
+    const c1_9 = select(ci1 == 9, 75, c1_8);
+    const c1_10 = select(ci1 == 10, 58, c1_9);
+    const c1_12 = select(ci1 == 12, 68, c1_10);
+    const c1_13 = select(ci1 == 13, 82, c1_12);
+    const c1_14 = select(ci1 == 14, 79, c1_13);
+    const c1_15 = select(ci1 == 15, 80, c1_14);
+    const c1_17 = select(ci1 == 17, 38, c1_15);
+    const c1_19 = select(ci1 == 19, 82, c1_17);
+    const c1_20 = select(ci1 == 20, 79, c1_19);
+    const c1_21 = select(ci1 == 21, 76, c1_20);
+    const c1_22 = select(ci1 == 22, 76, c1_21);
+    const c1_24 = select(ci1 == 24, 68, c1_22);
+    const c1_25 = select(ci1 == 25, 73, c1_24);
+    const c1_26 = select(ci1 == 26, 67, c1_25);
+    const ch1 = select(ci1 == 27, 69, c1_26);
+    const a1 = hud_pixel(glyph_row(ch1, ly1), px1, lx1, ly1, ci1, 28);
+
+    // Line 2: "RIGHT CLICK: RESET"
+    const lx2 = to_int(floor((fx - 28.0) / 2.0));
+    const ly2 = to_int(floor((fy - 52.0) / 2.0));
+    const ci2 = lx2 / 6;
+    const px2 = lx2 % 6;
+    const c2_0 = select(ci2 == 0, 82, 32);
+    const c2_1 = select(ci2 == 1, 73, c2_0);
+    const c2_2 = select(ci2 == 2, 71, c2_1);
+    const c2_3 = select(ci2 == 3, 72, c2_2);
+    const c2_4 = select(ci2 == 4, 84, c2_3);
+    const c2_6 = select(ci2 == 6, 67, c2_4);
+    const c2_7 = select(ci2 == 7, 76, c2_6);
+    const c2_8 = select(ci2 == 8, 73, c2_7);
+    const c2_9 = select(ci2 == 9, 67, c2_8);
+    const c2_10 = select(ci2 == 10, 75, c2_9);
+    const c2_11 = select(ci2 == 11, 58, c2_10);
+    const c2_13 = select(ci2 == 13, 82, c2_11);
+    const c2_14 = select(ci2 == 14, 69, c2_13);
+    const c2_15 = select(ci2 == 15, 83, c2_14);
+    const c2_16 = select(ci2 == 16, 69, c2_15);
+    const ch2 = select(ci2 == 17, 84, c2_16);
+    const a2 = hud_pixel(glyph_row(ch2, ly2), px2, lx2, ly2, ci2, 18);
+
+    // FPS counter top-right: "FPS: NNNN"
+    const fox = screen.x - 136.0;
+    const lxf = to_int(floor((fx - fox) / 2.0));
+    const lyf = to_int(floor((fy - 26.0) / 2.0));
+    const cif = lxf / 6;
+    const pxf = lxf % 6;
+    const fps_i = to_int(screen.z + 0.5);
+    const d3 = 48 + ((fps_i / 1000) % 10);
+    const d2 = 48 + ((fps_i / 100) % 10);
+    const d1 = 48 + ((fps_i / 10) % 10);
+    const d0 = 48 + (fps_i % 10);
+    const cf0 = select(cif == 0, 70, 32);
+    const cf1 = select(cif == 1, 80, cf0);
+    const cf2 = select(cif == 2, 83, cf1);
+    const cf3 = select(cif == 3, 58, cf2);
+    const cf5 = select((cif == 5) and (fps_i >= 1000), d3, cf3);
+    const cf6 = select((cif == 6) and (fps_i >= 100), d2, cf5);
+    const cf7 = select((cif == 7) and (fps_i >= 10), d1, cf6);
+    const chf = select(cif == 8, d0, cf7);
+    const a3 = hud_pixel(glyph_row(chf, lyf), pxf, lxf, lyf, cif, 9);
+
+    const alpha = max(max(a1, a2), a3);
+    if alpha < 0.1 {
+        discard_frag();
+    };
+    out_vec4(0, vec4(0.86, 0.89, 0.94, alpha * 0.92));
 }
