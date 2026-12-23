@@ -739,7 +739,7 @@ pub const Parser = struct {
             while (self.peek().tag != .r_paren and self.peek().tag != .eof) {
                 const name_tok = try self.expect(.ident, "expected field name in struct literal");
                 _ = try self.expect(.eq, "expected '=' in struct literal");
-                const val = try self.parseExpr();
+                const val = try self.parseOrXor();
                 try fields.append(self.allocator, .{
                     .name = name_tok.slice(self.source),
                     .value = val,
