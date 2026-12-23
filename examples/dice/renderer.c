@@ -211,16 +211,16 @@ static void audio_trigger_impact(float speed, uint64_t now) {
     v->gain = gain;
     float r1 = (audio_noise() + 1.0f) * 0.5f;
     float r2 = (audio_noise() + 1.0f) * 0.5f;
-    // Short damped woody table thud (no ringing!)
-    v->thud_f = 135.0f + r1 * 85.0f;
-    // Tiny, heavily damped plastic body "tok" (only ~6-10 ms!)
-    v->crack_f = 520.0f + r2 * 420.0f;
-    // Bandpass noise center for crisp plastic-on-table clack
-    v->bp_freq = (950.0f + r1 * 1350.0f) / (float)AUDIO_SR;
-    v->bp_q = 0.38f + r2 * 0.25f; // wide, dry, non-ringy
+    // Physically scaled for a solid 16 mm (~5 g) acrylic/resin die on a hard table:
+    // - Die elastic modes are ultrasonic (c / 2L ~ 84 kHz), so audible sound is the
+    //   ultra-short Hertzian contact "tick" + tight high-mid table impulse (no hollow boom!).
+    v->thud_f = 280.0f + r1 * 170.0f;       // small tight table tap (not big-toy boom)
+    v->crack_f = 1850.0f + r2 * 1350.0f;    // ultra-short hard-plastic "tik" (~3 ms)
+    v->bp_freq = (2600.0f + r1 * 3800.0f) / (float)AUDIO_SR; // crisp 2.6-6.4 kHz contact tick
+    v->bp_q = 0.55f + r2 * 0.30f;           // dry, non-ringy
     v->burst_env = 1.0f;
-    // Subtle micro-chatter tap on stronger impacts (real corner bounce)
-    v->tap2_time = (gain > 0.25f) ? (0.005f + r2 * 0.007f) : 99.0f;
+    // Quick edge-to-face micro-bounce tap on harder impacts
+    v->tap2_time = (gain > 0.20f) ? (0.004f + r2 * 0.006f) : 99.0f;
     v->tap2_done = false;
     pthread_mutex_unlock(&g_audio_mu);
 }
@@ -262,53 +262,48 @@ static void *audio_thread_fn(void *arg) {
                 if (!v->active) continue;
                 float sample = 0.0f;
 
-                // Subtle micro-chatter re-excites the short noise clack once
+                // Subtle edge-to-face micro-bounce re-excites the short tick once
                 if (!v->tap2_done && v->age >= v->tap2_time) {
                     v->tap2_done = true;
-                    v->burst_env = 0.42f;
+                    v->burst_env = 0.38f;
                 }
 
-                // 1. Short, heavily damped woody table thud (~25 ms)
+                // 1. Quiet, tight table-surface impulse (~10 ms, zero hollow boom)
                 v->thud_phase += two_pi * v->thud_f * inv_sr;
-                float thud_env = expf(-105.0f * v->age);
-                sample += sinf(v->thud_phase) * thud_env * 0.48f;
+                float thud_env = expf(-240.0f * v->age);
+                sample += sinf(v->thud_phase) * thud_env * 0.22f;
 
-                // 2. Very short damped plastic "tok" (~8 ms, pitch drops quickly)
+                // 2. Ultra-short solid-plastic "tik" (~3 ms, zero glassy ring)
                 v->crack_phase += two_pi * v->crack_f * inv_sr;
-                float crack_env = expf(-340.0f * v->age);
-                sample += sinf(v->crack_phase) * crack_env * 0.30f;
+                float crack_env = expf(-680.0f * v->age);
+                sample += sinf(v->crack_phase) * crack_env * 0.28f;
 
-                // 3. Dry bandpass-filtered noise clack (real plastic-on-table impact)
+                // 3. Crisp Hertzian contact noise tick (~1.2 ms, 2.6-6.4 kHz)
                 if (v->burst_env > 0.002f) {
                     float n = audio_noise();
                     float f = two_pi * v->bp_freq;
-                    if (f > 0.65f) f = 0.65f;
+                    if (f > 0.80f) f = 0.80f;
                     v->bp_low += f * v->bp_band;
                     float high = n - v->bp_low - v->bp_q * v->bp_band;
                     v->bp_band += f * high;
-                    sample += (v->bp_band * 1.15f + high * 0.25f) * v->burst_env;
-                    v->burst_env *= 0.986f; // ~2.5 ms decay @ 48 kHz
+                    sample += (v->bp_band * 1.25f + high * 0.35f) * v->burst_env;
+                    v->burst_env *= 0.968f; // ~1.2 ms decay @ 48 kHz
                 }
 
                 out += sample * v->gain;
                 v->age += inv_sr;
-                if (v->age > 0.075f) v->active = false;
+                if (v->age > 0.040f) v->active = false;
             }
 
             // Soft throw air whoosh
             if (g_whoosh_env > 0.001f) {
                 float n = audio_noise();
                 g_whoosh_lp += (n - g_whoosh_lp) * 0.09f;
-                out += g_whoosh_lp * g_whoosh_env * 0.12f;
+                out += g_whoosh_lp * g_whoosh_env * 0.06f;
                 g_whoosh_env *= 0.99945f;
             }
-
-            // Subtle rolling/sliding scrape noise while in contact
-            if (roll_e > 0.005f) {
-                float n = audio_noise();
-                g_scrape_lp += (n - g_scrape_lp) * 0.18f;
-                out += (n - g_scrape_lp) * roll_e * 0.045f;
-            }
+            (void)roll_e;
+            (void)g_scrape_lp;
 
             // Soft limiter + master volume
             float x = out * master * 0.92f;
