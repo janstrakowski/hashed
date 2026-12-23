@@ -126,6 +126,15 @@ pub const Evaluator = struct {
         try env.define("assert", .{ .builtin = .assert }, true, true);
         try env.define("panic", .{ .builtin = .panic }, true, true);
         try env.define("syscall", .{ .builtin = .syscall }, true, true);
+        try env.define("vec2", .{ .builtin = .vec2 }, true, true);
+        try env.define("vec3", .{ .builtin = .vec3 }, true, true);
+        try env.define("vec4", .{ .builtin = .vec4 }, true, true);
+        try env.define("mat2", .{ .builtin = .mat2 }, true, true);
+        try env.define("mat3", .{ .builtin = .mat3 }, true, true);
+        try env.define("mat4", .{ .builtin = .mat4 }, true, true);
+        try env.define("compile_spirv", .{ .builtin = .compile_spirv }, true, true);
+        try env.define("compile_x64", .{ .builtin = .compile_x64 }, true, true);
+        try env.define("dispatch_compute", .{ .builtin = .dispatch_compute }, true, true);
     }
 
     pub fn runProgram(self: *Evaluator, prog: ast.Program) EvalError!Value {
@@ -701,6 +710,15 @@ pub const Evaluator = struct {
             .assert => &.{ "cond", "message" },
             .panic => &.{"message"},
             .syscall => &.{ "num", "a1", "a2", "a3", "a4", "a5", "a6" },
+            .vec2 => &.{ "x", "y" },
+            .vec3 => &.{ "x", "y", "z" },
+            .vec4 => &.{ "x", "y", "z", "w" },
+            .mat2 => &.{ "c0", "c1" },
+            .mat3 => &.{ "c0", "c1", "c2" },
+            .mat4 => &.{ "c0", "c1", "c2", "c3" },
+            .compile_spirv => &.{ "proc", "stage" },
+            .compile_x64 => &.{"target"},
+            .dispatch_compute => &.{ "shader", "input" },
         };
 
         const resolved = try self.allocator.alloc(?Value, @max(param_names.len, args.len));
@@ -824,6 +842,91 @@ pub const Evaluator = struct {
                     : .{ .rcx = true, .r11 = true, .memory = true }
                 );
                 return .{ .val = .{ .int = @as(i128, ret) } };
+            },
+            .vec2, .vec3, .vec4 => {
+                const expected: usize = switch (builtin) {
+                    .vec2 => 2,
+                    .vec3 => 3,
+                    .vec4 => 4,
+                    else => unreachable,
+                };
+                if (args.len != expected) return error.InvalidArgument;
+                const items = try self.allocator.alloc(Value, expected);
+                for (args, 0..) |a, i| items[i] = a;
+                return .{ .val = .{ .tuple = items } };
+            },
+            .mat2, .mat3, .mat4 => {
+                const expected: usize = switch (builtin) {
+                    .mat2 => 2,
+                    .mat3 => 3,
+                    .mat4 => 4,
+                    else => unreachable,
+                };
+                if (args.len != expected) return error.InvalidArgument;
+                const cols = try self.allocator.alloc(Value, expected);
+                for (args, 0..) |a, i| cols[i] = a;
+                return .{ .val = .{ .tuple = cols } };
+            },
+            .compile_spirv => {
+                const spirv = @import("codegen_spirv.zig");
+                if (args.len < 1 or args.len > 2) return error.InvalidArgument;
+                const stage_str = if (args.len == 2 and args[1] == .string) args[1].string else "compute";
+                const stage = spirv.Stage.parse(stage_str) orelse return error.InvalidArgument;
+                if (args[0] != .proc) return error.TypeError;
+                const spv_bytes = spirv.compileProcToSpirv(self.allocator, "main", args[0].proc.body, stage) catch return error.OutOfMemory;
+                const fields = try self.allocator.alloc(value.StructField, 5);
+                fields[0] = .{ .name = "backend", .value = .{ .string = "spirv" } };
+                fields[1] = .{ .name = "stage", .value = .{ .string = stage_str } };
+                fields[2] = .{ .name = "word_count", .value = .{ .int = @intCast(spv_bytes.len / 4) } };
+                fields[3] = .{ .name = "byte_len", .value = .{ .int = @intCast(spv_bytes.len) } };
+                fields[4] = .{ .name = "proc", .value = args[0] };
+                return .{ .val = .{ .struct_val = fields } };
+            },
+            .compile_x64 => {
+                const target = if (args.len >= 1 and args[0] == .string) args[0].string else "main";
+                const fields = try self.allocator.alloc(value.StructField, 3);
+                fields[0] = .{ .name = "backend", .value = .{ .string = "x86_64-linux" } };
+                fields[1] = .{ .name = "target", .value = .{ .string = target } };
+                fields[2] = .{ .name = "format", .value = .{ .string = "elf64" } };
+                return .{ .val = .{ .struct_val = fields } };
+            },
+            .dispatch_compute => {
+                if (args.len != 2) return error.InvalidArgument;
+                const shader_proc: value.ProcValue = switch (args[0]) {
+                    .proc => |pv| pv,
+                    .struct_val => |fields| blk: {
+                        var found: ?value.ProcValue = null;
+                        for (fields) |f| {
+                            if (std.mem.eql(u8, f.name, "proc") and f.value == .proc) {
+                                found = f.value.proc;
+                                break;
+                            }
+                        }
+                        break :blk found orelse return error.TypeError;
+                    },
+                    else => return error.TypeError,
+                };
+                const items: []const Value = switch (args[1]) {
+                    .tuple, .slice, .multi_ptr => |xs| xs,
+                    else => &.{args[1]},
+                };
+                const out = try self.allocator.alloc(Value, items.len);
+                const closure_env: *Env = @ptrCast(@alignCast(shader_proc.closure));
+                for (items, 0..) |item, i| {
+                    const proc_env = try self.allocEnv(closure_env);
+                    if (shader_proc.params.len >= 1) {
+                        try proc_env.define(shader_proc.params[0].name, item, true, true);
+                    }
+                    const res = try self.evalExpr(shader_proc.body, proc_env);
+                    out[i] = switch (res.flow) {
+                        .none => res.val,
+                        .ret => |rv| rv,
+                        .escape => |esc| esc.val,
+                        .fail => |fv| try self.panicWith(fv),
+                        else => res.val,
+                    };
+                }
+                return .{ .val = .{ .tuple = out } };
             },
         }
     }

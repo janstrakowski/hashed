@@ -10,6 +10,15 @@ pub const Builtin = enum {
     assert,
     panic,
     syscall,
+    vec2,
+    vec3,
+    vec4,
+    mat2,
+    mat3,
+    mat4,
+    compile_spirv,
+    compile_x64,
+    dispatch_compute,
 };
 
 pub const ProcValue = struct {
