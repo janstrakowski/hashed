@@ -1161,22 +1161,40 @@ pub const Emitter = struct {
                         return;
                     }
                     if (std.mem.eql(u8, name, "dynlib_call")) {
-                        const n = @min(c.args.len, 7);
+                        const n = @min(c.args.len, 13); // fn_ptr + up to 12 args
                         // Evaluate fn_ptr and args, save into temp stack slots
-                        var tmp_slots: [7]i32 = .{ 0, 0, 0, 0, 0, 0, 0 };
+                        var tmp_slots: [13]i32 = .{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
                         for (0..n) |i| {
                             try self.emitExpr(c.args[i].value);
                             self.next_slot -= 8;
                             tmp_slots[i] = self.next_slot;
                             try self.emitStoreSlot(tmp_slots[i]);
                         }
+                        const arg_count = if (n > 0) n - 1 else 0;
+                        const stack_args = if (arg_count > 6) arg_count - 6 else 0;
+                        // Align stack to 16 bytes before pushing stack args (SysV ABI).
+                        // Save original rsp in r12 (callee-saved? we save/restore around call).
+                        try self.emitBytes(&.{ 0x41, 0x54 }); // push r12
+                        try self.emitBytes(&.{ 0x49, 0x89, 0xE4 }); // mov r12, rsp
+                        try self.emitBytes(&.{ 0x48, 0x83, 0xE4, 0xF0 }); // and rsp, -16
+                        if (stack_args % 2 == 1) {
+                            try self.emitBytes(&.{ 0x48, 0x83, 0xEC, 0x08 }); // sub rsp, 8 (padding)
+                        }
+                        // Push extra args in right-to-left order (arg n-1 down to arg 7)
+                        var si: usize = n;
+                        while (si > 7) {
+                            si -= 1;
+                            try self.emitLoadSlot(tmp_slots[si]);
+                            try self.emit(0x50); // push rax
+                        }
                         // Load fn_ptr into r11
                         try self.emitLoadSlot(tmp_slots[0]);
                         try self.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
-                        // Load args into rdi, rsi, rdx, rcx, r8, r9
-                        for (1..n) |i| {
-                            try self.emitLoadSlot(tmp_slots[i]);
-                            switch (i - 1) {
+                        // Load first 6 args into rdi, rsi, rdx, rcx, r8, r9
+                        const reg_args = @min(arg_count, 6);
+                        for (0..reg_args) |i| {
+                            try self.emitLoadSlot(tmp_slots[1 + i]);
+                            switch (i) {
                                 0 => try self.emitBytes(&.{ 0x48, 0x89, 0xC7 }), // mov rdi, rax
                                 1 => try self.emitBytes(&.{ 0x48, 0x89, 0xC6 }), // mov rsi, rax
                                 2 => try self.emitBytes(&.{ 0x48, 0x89, 0xC2 }), // mov rdx, rax
@@ -1186,7 +1204,11 @@ pub const Emitter = struct {
                                 else => unreachable,
                             }
                         }
-                        try self.emitAlignedCallR11();
+                        // SysV varargs ABI: al = number of vector (XMM) args (0 for integer/ptr calls)
+                        try self.emitBytes(&.{ 0x31, 0xC0 }); // xor eax, eax
+                        try self.emitBytes(&.{ 0x41, 0xFF, 0xD3 }); // call r11
+                        try self.emitBytes(&.{ 0x4C, 0x89, 0xE4 }); // mov rsp, r12
+                        try self.emitBytes(&.{ 0x41, 0x5C }); // pop r12
                         try self.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
                         self.last_is_string = false;
                         return;
@@ -1205,6 +1227,21 @@ pub const Emitter = struct {
                         try self.emitExpr(c.args[0].value);
                         try self.emitBytes(&.{ 0x48, 0x0F, 0xB6, 0x00 }); // movzx rax, byte ptr [rax]
                         try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "read_i16")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emitBytes(&.{ 0x48, 0x0F, 0xBF, 0x00 }); // movsx rax, word ptr [rax]
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        self.last_is_string = false;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "read_f64")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emitBytes(&.{ 0x48, 0x8B, 0x00 }); // mov rax, qword ptr [rax]
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        self.last_is_float = true;
+                        self.last_is_string = false;
                         return;
                     }
                     if (std.mem.eql(u8, name, "read_i32")) {
@@ -1235,8 +1272,9 @@ pub const Emitter = struct {
                         self.last_is_float = true;
                         return;
                     }
-                    if (std.mem.eql(u8, name, "write_u8") or std.mem.eql(u8, name, "write_i32") or
-                        std.mem.eql(u8, name, "write_u32") or std.mem.eql(u8, name, "write_u64"))
+                    if (std.mem.eql(u8, name, "write_u8") or std.mem.eql(u8, name, "write_i16") or
+                        std.mem.eql(u8, name, "write_i32") or std.mem.eql(u8, name, "write_u32") or
+                        std.mem.eql(u8, name, "write_u64"))
                     {
                         try self.emitExpr(c.args[0].value);
                         try self.emit(0x50); // push ptr
@@ -1245,10 +1283,28 @@ pub const Emitter = struct {
                         try self.emit(0x58); // pop rax (ptr)
                         if (std.mem.eql(u8, name, "write_u8")) {
                             try self.emitBytes(&.{ 0x88, 0x08 }); // mov byte ptr [rax], cl
+                        } else if (std.mem.eql(u8, name, "write_i16")) {
+                            try self.emitBytes(&.{ 0x66, 0x89, 0x08 }); // mov word ptr [rax], cx
                         } else if (std.mem.eql(u8, name, "write_i32") or std.mem.eql(u8, name, "write_u32")) {
                             try self.emitBytes(&.{ 0x89, 0x08 }); // mov dword ptr [rax], ecx
                         } else {
                             try self.emitBytes(&.{ 0x48, 0x89, 0x08 }); // mov qword ptr [rax], rcx
+                        }
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "write_f64")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emit(0x50); // push ptr
+                        try self.emitExpr(c.args[1].value);
+                        const val_is_flt = self.last_is_float;
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC1 }); // mov rcx, val
+                        try self.emit(0x58); // pop rax (ptr)
+                        if (val_is_flt) {
+                            try self.emitBytes(&.{ 0x48, 0x89, 0x08 }); // mov qword ptr [rax], rcx
+                        } else {
+                            try self.emitBytes(&.{ 0xF2, 0x48, 0x0F, 0x2A, 0xC1 }); // cvtsi2sd xmm0, rcx
+                            try self.emitBytes(&.{ 0xF2, 0x0F, 0x11, 0x00 }); // movsd qword ptr [rax], xmm0
                         }
                         try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
                         return;
