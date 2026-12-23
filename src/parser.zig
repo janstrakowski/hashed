@@ -190,6 +190,36 @@ pub const Parser = struct {
         var end_idx = start_tok.end;
         var paren_depth: usize = 0;
 
+        // Allow higher-order comptime type expression `! expr`
+        if (self.peek().tag == .bang) {
+            end_idx = self.advance().end; // '!'
+            if (self.peek().tag == .ident) {
+                end_idx = self.advance().end;
+            } else if (self.peek().tag == .l_paren) {
+                paren_depth = 1;
+                end_idx = self.advance().end;
+                while (paren_depth > 0 and self.peek().tag != .eof) {
+                    const t = self.advance();
+                    end_idx = t.end;
+                    if (t.tag == .l_paren) paren_depth += 1;
+                    if (t.tag == .r_paren) paren_depth -= 1;
+                }
+            } else {
+                return self.fail("expected type expression after '!'", error.UnexpectedToken);
+            }
+            // Optional call suffix on `! foo(T)`
+            if (self.peek().tag == .l_paren) {
+                paren_depth = 1;
+                end_idx = self.advance().end;
+                while (paren_depth > 0 and self.peek().tag != .eof) {
+                    const t = self.advance();
+                    end_idx = t.end;
+                    if (t.tag == .l_paren) paren_depth += 1;
+                    if (t.tag == .r_paren) paren_depth -= 1;
+                }
+            }
+            return self.source[start_tok.start..end_idx];
+        }
         if (self.peek().tag == .amp) {
             end_idx = self.advance().end;
         }
@@ -204,6 +234,17 @@ pub const Parser = struct {
             }
         } else if (self.peek().tag == .ident) {
             end_idx = self.advance().end;
+            // Allow type-procedure call syntax: `List(int)`, `Map(string, int)`
+            if (self.peek().tag == .l_paren) {
+                paren_depth = 1;
+                end_idx = self.advance().end;
+                while (paren_depth > 0 and self.peek().tag != .eof) {
+                    const t = self.advance();
+                    end_idx = t.end;
+                    if (t.tag == .l_paren) paren_depth += 1;
+                    if (t.tag == .r_paren) paren_depth -= 1;
+                }
+            }
         } else {
             return self.fail("expected type name after ':'", error.UnexpectedToken);
         }
@@ -1006,4 +1047,25 @@ test "parse slice, fixed array, ref, multi-ptr types, and panic sugar" {
     try std.testing.expectEqual(@as(usize, 0), prog.exprs[4].call.args.len);
     try std.testing.expect(prog.exprs[5].* == .call);
     try std.testing.expectEqual(@as(usize, 1), prog.exprs[5].call.args.len);
+}
+
+test "parse higher-order type expressions: ! expr and type proc calls" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const src =
+        \\proc List(T: type) -> type { return T; }
+        \\var xs: List(int) = (1, 2, 3);
+        \\var ys: ! List(string) = ("a", "b");
+        \\var m: Map(string, int) = (a = 1);
+    ;
+    const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
+    var parser = Parser.init(alloc, src, tokens);
+    const prog = try parser.parseProgram();
+
+    try std.testing.expectEqual(@as(usize, 4), prog.exprs.len);
+    try std.testing.expectEqualStrings("List(int)", prog.exprs[1].var_decl.type_name.?);
+    try std.testing.expectEqualStrings("! List(string)", prog.exprs[2].var_decl.type_name.?);
+    try std.testing.expectEqualStrings("Map(string, int)", prog.exprs[3].var_decl.type_name.?);
 }
