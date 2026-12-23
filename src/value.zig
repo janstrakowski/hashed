@@ -26,9 +26,20 @@ pub const Builtin = enum {
     dynlib_call,
     dynlib_close,
     alloc_buf,
+    read_u8,
     read_i32,
+    read_u32,
+    read_u64,
+    read_f32,
+    write_u8,
+    write_i32,
+    write_u32,
+    write_u64,
+    write_f32,
+    memcpy_raw,
     read_stdin,
     write_hex,
+    proc_ptr,
 };
 
 pub const ProcValue = struct {

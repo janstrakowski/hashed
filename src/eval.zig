@@ -145,9 +145,20 @@ pub const Evaluator = struct {
         try env.define("dynlib_call", .{ .builtin = .dynlib_call }, true, true);
         try env.define("dynlib_close", .{ .builtin = .dynlib_close }, true, true);
         try env.define("alloc_buf", .{ .builtin = .alloc_buf }, true, true);
+        try env.define("read_u8", .{ .builtin = .read_u8 }, true, true);
         try env.define("read_i32", .{ .builtin = .read_i32 }, true, true);
+        try env.define("read_u32", .{ .builtin = .read_u32 }, true, true);
+        try env.define("read_u64", .{ .builtin = .read_u64 }, true, true);
+        try env.define("read_f32", .{ .builtin = .read_f32 }, true, true);
+        try env.define("write_u8", .{ .builtin = .write_u8 }, true, true);
+        try env.define("write_i32", .{ .builtin = .write_i32 }, true, true);
+        try env.define("write_u32", .{ .builtin = .write_u32 }, true, true);
+        try env.define("write_u64", .{ .builtin = .write_u64 }, true, true);
+        try env.define("write_f32", .{ .builtin = .write_f32 }, true, true);
+        try env.define("memcpy_raw", .{ .builtin = .memcpy_raw }, true, true);
         try env.define("read_stdin", .{ .builtin = .read_stdin }, true, true);
         try env.define("write_hex", .{ .builtin = .write_hex }, true, true);
+        try env.define("proc_ptr", .{ .builtin = .proc_ptr }, true, true);
     }
 
     pub fn runProgram(self: *Evaluator, prog: ast.Program) EvalError!Value {
@@ -747,9 +758,12 @@ pub const Evaluator = struct {
             .dynlib_call => &.{ "fn_ptr", "a0", "a1", "a2", "a3", "a4", "a5" },
             .dynlib_close => &.{"handle"},
             .alloc_buf => &.{"size"},
-            .read_i32 => &.{"ptr"},
+            .read_u8, .read_i32, .read_u32, .read_u64, .read_f32 => &.{"ptr"},
+            .write_u8, .write_i32, .write_u32, .write_u64, .write_f32 => &.{ "ptr", "val" },
+            .memcpy_raw => &.{ "dst", "src", "len" },
             .read_stdin => &.{"max_bytes"},
             .write_hex => &.{ "ptr", "len" },
+            .proc_ptr => &.{"proc"},
         };
 
         const resolved = try self.allocator.alloc(?Value, @max(param_names.len, args.len));
@@ -1019,10 +1033,80 @@ pub const Evaluator = struct {
                 @memset(buf, 0);
                 return .{ .val = .{ .int = @intCast(@intFromPtr(buf.ptr)) } };
             },
+            .read_u8 => {
+                if (args.len != 1 or args[0] != .int) return error.InvalidArgument;
+                const ptr: *const u8 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
+                return .{ .val = .{ .int = @as(i128, ptr.*) } };
+            },
             .read_i32 => {
                 if (args.len != 1 or args[0] != .int) return error.InvalidArgument;
                 const ptr: *const i32 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
                 return .{ .val = .{ .int = @as(i128, ptr.*) } };
+            },
+            .read_u32 => {
+                if (args.len != 1 or args[0] != .int) return error.InvalidArgument;
+                const ptr: *const u32 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
+                return .{ .val = .{ .int = @as(i128, ptr.*) } };
+            },
+            .read_u64 => {
+                if (args.len != 1 or args[0] != .int) return error.InvalidArgument;
+                const ptr: *const u64 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
+                return .{ .val = .{ .int = @as(i128, ptr.*) } };
+            },
+            .read_f32 => {
+                if (args.len != 1 or args[0] != .int) return error.InvalidArgument;
+                const ptr: *const f32 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
+                return .{ .val = .{ .float = @floatCast(ptr.*) } };
+            },
+            .write_u8 => {
+                if (args.len != 2 or args[0] != .int or args[1] != .int) return error.InvalidArgument;
+                const ptr: *u8 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
+                ptr.* = @truncate(@as(u128, @bitCast(args[1].int)));
+                return .{ .val = .unit };
+            },
+            .write_i32 => {
+                if (args.len != 2 or args[0] != .int or args[1] != .int) return error.InvalidArgument;
+                const ptr: *i32 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
+                ptr.* = @truncate(@as(i128, args[1].int));
+                return .{ .val = .unit };
+            },
+            .write_u32 => {
+                if (args.len != 2 or args[0] != .int or args[1] != .int) return error.InvalidArgument;
+                const ptr: *u32 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
+                ptr.* = @truncate(@as(u128, @bitCast(args[1].int)));
+                return .{ .val = .unit };
+            },
+            .write_u64 => {
+                if (args.len != 2 or args[0] != .int or args[1] != .int) return error.InvalidArgument;
+                const ptr: *u64 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
+                ptr.* = @truncate(@as(u128, @bitCast(args[1].int)));
+                return .{ .val = .unit };
+            },
+            .write_f32 => {
+                if (args.len != 2 or args[0] != .int) return error.InvalidArgument;
+                const ptr: *f32 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
+                const fv: f32 = switch (args[1]) {
+                    .float => |f| @floatCast(f),
+                    .int => |iv| @floatFromInt(iv),
+                    else => return error.TypeError,
+                };
+                ptr.* = fv;
+                return .{ .val = .unit };
+            },
+            .memcpy_raw => {
+                if (args.len != 3 or args[0] != .int or args[2] != .int or args[2].int < 0) return error.InvalidArgument;
+                const dst: [*]u8 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
+                const n: usize = @intCast(args[2].int);
+                const src: [*]const u8 = switch (args[1]) {
+                    .int => |iv| @ptrFromInt(@as(usize, @intCast(iv))),
+                    .string => |s| s.ptr,
+                    else => return error.TypeError,
+                };
+                @memcpy(dst[0..n], src[0..n]);
+                return .{ .val = .unit };
+            },
+            .proc_ptr => {
+                return .{ .val = .{ .int = 0 } };
             },
             .read_stdin => {
                 const max_bytes: usize = if (args.len >= 1 and args[0] == .int and args[0].int > 0)
@@ -1476,4 +1560,39 @@ test "eval indexing bounds checks, &ref, and panic" {
         try std.testing.expectError(error.Panic, ev.runProgram(prog));
         try std.testing.expectEqualStrings("panic: custom boom\n", err_aw.written());
     }
+}
+
+test "eval C-ABI memory read/write and memcpy_raw builtins" {
+    const lexer = @import("lexer.zig");
+    const parser_mod = @import("parser.zig");
+
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const src =
+        \\const b = alloc_buf(32);
+        \\write_u8(b, 0xAB);
+        \\write_i32(b + 4, -42);
+        \\write_u32(b + 8, 123456);
+        \\write_u64(b + 16, 9876543210);
+        \\write_f32(b + 24, 3.5);
+        \\const b2 = alloc_buf(32);
+        \\memcpy_raw(b2, b, 32);
+        \\(read_u8(b2), read_i32(b2 + 4), read_u32(b2 + 8), read_u64(b2 + 16), read_f32(b2 + 24))
+    ;
+    const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
+    var p = parser_mod.Parser.init(alloc, src, tokens);
+    const prog = try p.parseProgram();
+    var out_aw: std.Io.Writer.Allocating = .init(alloc);
+    defer out_aw.deinit();
+    var err_aw: std.Io.Writer.Allocating = .init(alloc);
+    defer err_aw.deinit();
+    var ev = Evaluator.init(alloc, &out_aw.writer, &err_aw.writer);
+    const res = try ev.runProgram(prog);
+    try std.testing.expectEqual(@as(i128, 0xAB), res.tuple[0].int);
+    try std.testing.expectEqual(@as(i128, -42), res.tuple[1].int);
+    try std.testing.expectEqual(@as(i128, 123456), res.tuple[2].int);
+    try std.testing.expectEqual(@as(i128, 9876543210), res.tuple[3].int);
+    try std.testing.expectApproxEqAbs(@as(f64, 3.5), res.tuple[4].float, 1e-6);
 }
