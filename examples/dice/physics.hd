@@ -1,17 +1,23 @@
-// 3D dice physics & state machine for the official Hashed dice example.
+// 3D dice state machine, RNG, and HUD click hit-testing in pure Hashed.
 
 const STATE_READY = 0;
 const STATE_ROLLING = 1;
 const STATE_SETTLED = 2;
 
-const GRAVITY = -9.81;
-const RESTITUTION = 0.42;
-const DAMPING = 0.985;
+const GRAVITY = -11.5;
+const RESTITUTION = 0.38;
+const DAMPING = 0.992;
 const SYS_GETRANDOM = 318;
+
+const ui_state_buf = alloc_buf(32); // [0]=rtx_on(i32), [4]=width(i32), [8]=height(i32), [12]=state(i32)
+write_i32(ui_state_buf, 0);         // RTX OFF by default
+write_i32(ui_state_buf + 4, 1280);
+write_i32(ui_state_buf + 8, 720);
+write_i32(ui_state_buf + 12, STATE_READY);
 
 proc rand_int_mod(limit: int) -> int {
     const buf = alloc_buf(8);
-    syscall(318, buf, 8, 0);
+    syscall(SYS_GETRANDOM, buf, 8, 0);
     const raw = read_u64(buf) and 0x7FFFFFFFFFFFFFFF;
     return raw % limit;
 }
@@ -20,8 +26,44 @@ proc roll_die_face() -> int {
     return (rand_int_mod(6)) + 1;
 }
 
+proc ui_is_rtx() -> int {
+    return read_i32(ui_state_buf);
+}
+
+proc ui_toggle_rtx() {
+    if ui_is_rtx() != 0 {
+        write_i32(ui_state_buf, 0);
+    } else {
+        write_i32(ui_state_buf, 1);
+    };
+}
+
+proc ui_hit_rtx_button(px: float, py: float, width: float) -> int {
+    const bx = width - 136.0;
+    if (px >= bx) and (px <= bx + 112.0) and (py >= 54.0) and (py <= 80.0) {
+        return 1;
+    };
+    return 0;
+}
+
+proc ui_hit_speaker(px: float, py: float, width: float) -> int {
+    const bx = width - 136.0;
+    if (px >= bx) and (px <= bx + 34.0) and (py >= 88.0) and (py <= 114.0) {
+        return 1;
+    };
+    return 0;
+}
+
+proc ui_hit_volume_bars(px: float, py: float, width: float) -> int {
+    const bx = width - 136.0;
+    if (px > bx + 34.0) and (px <= bx + 112.0) and (py >= 88.0) and (py <= 114.0) {
+        return 1;
+    };
+    return 0;
+}
+
 proc sim_step_height(y: float, vy: float, dt: float) -> float {
-    var next_vy = vy + (-9.81) * dt;
+    var next_vy = vy + GRAVITY * dt;
     var next_y = y + next_vy * dt;
     if check (next_y < 0.5) {
         return 0.5;

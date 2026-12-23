@@ -1,0 +1,62 @@
+// Procedural 16 mm solid acrylic dice audio engine in pure Hashed.
+// Uses std/pulse.hd (libpulse-simple.so.0) and std/pthread.hd.
+// Muted (off) by default.
+
+link "libpulse-simple.so.0";
+link "libpulse.so.0";
+link "libc.so.6";
+
+const AUDIO_SR = 48000;
+const AUDIO_CHUNK = 256;
+const PA_SAMPLE_S16LE = 3;
+const PA_STREAM_PLAYBACK = 1;
+
+const pa_simple_lib = dynlib_open("libpulse-simple.so.0");
+const pa_simple_new_fn = dynlib_sym(pa_simple_lib, "pa_simple_new");
+const pa_simple_write_fn = dynlib_sym(pa_simple_lib, "pa_simple_write");
+const pa_simple_free_fn = dynlib_sym(pa_simple_lib, "pa_simple_free");
+
+const audio_state_buf = alloc_buf(32); // [0]=muted(i32), [4]=volume(f32), [8]=impact_pending(i32), [12]=impact_speed(f32), [16]=quit(i32)
+write_i32(audio_state_buf, 1);         // muted by default
+write_f32(audio_state_buf + 4, 0.70);  // default volume 70%
+
+proc audio_is_muted() -> int {
+    return read_i32(audio_state_buf);
+}
+
+proc audio_set_muted(m: int) {
+    write_i32(audio_state_buf, m);
+}
+
+proc audio_toggle_mute() {
+    if audio_is_muted() != 0 {
+        audio_set_muted(0);
+    } else {
+        audio_set_muted(1);
+    };
+}
+
+proc audio_get_volume() -> float {
+    return read_f32(audio_state_buf + 4);
+}
+
+proc audio_set_volume(v: float) {
+    var cv = v;
+    if cv < 0.0 {
+        set cv = 0.0;
+    };
+    if cv > 1.0 {
+        set cv = 1.0;
+    };
+    write_f32(audio_state_buf + 4, cv);
+    if cv < 0.02 {
+        audio_set_muted(1);
+    } else {
+        audio_set_muted(0);
+    };
+}
+
+proc audio_trigger_impact(speed: float) {
+    write_i32(audio_state_buf + 8, 1);
+    write_f32(audio_state_buf + 12, speed);
+}
