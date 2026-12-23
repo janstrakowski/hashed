@@ -789,19 +789,40 @@ int hashed_dice_run(void) {
     VkPhysicalDevice pdevs[8];
     if (pcount > 8) pcount = 8;
     vkEnumeratePhysicalDevices(inst, &pcount, pdevs);
-    VkPhysicalDevice pd = pdevs[0];
 
-    uint32_t qcount = 0;
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &qcount, NULL);
-    VkQueueFamilyProperties qprops[16];
-    if (qcount > 16) qcount = 16;
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &qcount, qprops);
+    // Prefer dedicated/discrete GPU (e.g. NVIDIA RTX 3070 Ti) over integrated GPU.
+    VkPhysicalDevice pd = VK_NULL_HANDLE;
     uint32_t qfam = 0;
-    for (uint32_t i = 0; i < qcount; i++) {
-        VkBool32 present = VK_FALSE;
-        vkGetPhysicalDeviceSurfaceSupportKHR(pd, i, vk_surface, &present);
-        if ((qprops[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && present) { qfam = i; break; }
+    int best_score = -1;
+    char best_name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE] = "unknown";
+    for (uint32_t di = 0; di < pcount; di++) {
+        uint32_t qc = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(pdevs[di], &qc, NULL);
+        VkQueueFamilyProperties qp[16];
+        if (qc > 16) qc = 16;
+        vkGetPhysicalDeviceQueueFamilyProperties(pdevs[di], &qc, qp);
+        int found_q = -1;
+        for (uint32_t i = 0; i < qc; i++) {
+            VkBool32 present = VK_FALSE;
+            vkGetPhysicalDeviceSurfaceSupportKHR(pdevs[di], i, vk_surface, &present);
+            if ((qp[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && present) { found_q = (int)i; break; }
+        }
+        if (found_q < 0) continue;
+        VkPhysicalDeviceProperties props;
+        vkGetPhysicalDeviceProperties(pdevs[di], &props);
+        int score = 1;
+        if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) score = 1000;
+        else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) score = 100;
+        if (score > best_score) {
+            best_score = score;
+            pd = pdevs[di];
+            qfam = (uint32_t)found_q;
+            strncpy(best_name, props.deviceName, sizeof(best_name) - 1);
+            best_name[sizeof(best_name) - 1] = '\0';
+        }
     }
+    if (pd == VK_NULL_HANDLE) { fprintf(stderr, "No suitable Vulkan GPU found\n"); return 1; }
+    fprintf(stderr, "Using GPU: %s\n", best_name);
 
     float qprio = 1.0f;
     VkDeviceQueueCreateInfo qci = { .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = qfam, .queueCount = 1, .pQueuePriorities = &qprio };
