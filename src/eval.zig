@@ -182,7 +182,7 @@ pub const Evaluator = struct {
         return error.Panic;
     }
 
-    fn runComptimePass(self: *Evaluator, expr: *const ast.Expr, ct_env: *Env) EvalError!void {
+    pub fn runComptimePass(self: *Evaluator, expr: *const ast.Expr, ct_env: *Env) EvalError!void {
         switch (expr.*) {
             .comptime_expr => |inner| {
                 // Evaluate in the current comptime env so subsequent `!`s in the same block inherit variables.
