@@ -1,0 +1,44 @@
+// POSIX threads (libpthread / libc) bindings for Hashed (Linux amd64).
+
+link "libc.so.6";
+
+const libc_thr = dynlib_open("libc.so.6");
+
+const pthread_create_sym = dynlib_sym(libc_thr, "pthread_create");
+const pthread_join_sym = dynlib_sym(libc_thr, "pthread_join");
+const pthread_detach_sym = dynlib_sym(libc_thr, "pthread_detach");
+const pthread_self_sym = dynlib_sym(libc_thr, "pthread_self");
+const pthread_mutex_init_sym = dynlib_sym(libc_thr, "pthread_mutex_init");
+const pthread_mutex_destroy_sym = dynlib_sym(libc_thr, "pthread_mutex_destroy");
+const pthread_mutex_lock_sym = dynlib_sym(libc_thr, "pthread_mutex_lock");
+const pthread_mutex_unlock_sym = dynlib_sym(libc_thr, "pthread_mutex_unlock");
+
+const SIZEOF_PTHREAD_T = 8;
+const SIZEOF_PTHREAD_MUTEX_T = 40;
+
+proc thread_spawn(fn_ptr: ptr, arg: ptr) -> ptr {
+    const tid = alloc_buf(SIZEOF_PTHREAD_T);
+    const rc = dynlib_call(pthread_create_sym, tid, 0, fn_ptr, arg);
+    if rc != 0 {
+        return 0;
+    };
+    return tid;
+}
+
+proc thread_join(tid: ptr) -> int {
+    return dynlib_call(pthread_join_sym, read_u64(tid), 0);
+}
+
+proc thread_detach(tid: ptr) -> int {
+    return dynlib_call(pthread_detach_sym, read_u64(tid));
+}
+
+proc mutex_new() -> ptr {
+    const mu = alloc_buf(SIZEOF_PTHREAD_MUTEX_T);
+    dynlib_call(pthread_mutex_init_sym, mu, 0);
+    return mu;
+}
+
+proc mutex_lock(mu: ptr) { dynlib_call(pthread_mutex_lock_sym, mu); }
+proc mutex_unlock(mu: ptr) { dynlib_call(pthread_mutex_unlock_sym, mu); }
+proc mutex_free(mu: ptr) { dynlib_call(pthread_mutex_destroy_sym, mu); }

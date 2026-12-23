@@ -1,0 +1,203 @@
+// Full PulseAudio client bindings (libpulse-simple + core libpulse) for Hashed.
+// Generated from /usr/include/pulse/{simple.h,sample.h,def.h,error.h}.
+
+link "libpulse-simple.so.0";
+link "libpulse.so.0";
+
+const pa_simple_lib = dynlib_open("libpulse-simple.so.0");
+const pa_lib = dynlib_open("libpulse.so.0");
+
+// Sample formats (pa_sample_format_t)
+const PA_SAMPLE_U8 = 0;
+const PA_SAMPLE_ALAW = 1;
+const PA_SAMPLE_ULAW = 2;
+const PA_SAMPLE_S16LE = 3;
+const PA_SAMPLE_S16BE = 4;
+const PA_SAMPLE_FLOAT32LE = 5;
+const PA_SAMPLE_FLOAT32BE = 6;
+const PA_SAMPLE_S32LE = 7;
+const PA_SAMPLE_S32BE = 8;
+const PA_SAMPLE_S24LE = 9;
+const PA_SAMPLE_S24BE = 10;
+const PA_SAMPLE_S24_32LE = 11;
+const PA_SAMPLE_S24_32BE = 12;
+const PA_SAMPLE_MAX = 13;
+const PA_SAMPLE_INVALID = -1;
+
+// Stream directions, states, flags, error codes (def.h)
+const PA_CONTEXT_UNCONNECTED = 0;
+const PA_CONTEXT_CONNECTING = 1;
+const PA_CONTEXT_AUTHORIZING = 2;
+const PA_CONTEXT_SETTING_NAME = 3;
+const PA_CONTEXT_READY = 4;
+const PA_CONTEXT_FAILED = 5;
+const PA_CONTEXT_TERMINATED = 6;
+const PA_STREAM_UNCONNECTED = 0;
+const PA_STREAM_CREATING = 1;
+const PA_STREAM_READY = 2;
+const PA_STREAM_FAILED = 3;
+const PA_STREAM_TERMINATED = 4;
+const PA_CONTEXT_NOFLAGS = 0;
+const PA_CONTEXT_NOAUTOSPAWN = 1;
+const PA_CONTEXT_NOFAIL = 2;
+const PA_STREAM_NODIRECTION = 0;
+const PA_STREAM_PLAYBACK = 1;
+const PA_STREAM_RECORD = 2;
+const PA_STREAM_UPLOAD = 3;
+const PA_STREAM_NOFLAGS = 0;
+const PA_STREAM_START_CORKED = 1;
+const PA_STREAM_INTERPOLATE_TIMING = 2;
+const PA_STREAM_NOT_MONOTONIC = 4;
+const PA_STREAM_AUTO_TIMING_UPDATE = 8;
+const PA_STREAM_NO_REMAP_CHANNELS = 16;
+const PA_STREAM_NO_REMIX_CHANNELS = 32;
+const PA_STREAM_FIX_FORMAT = 64;
+const PA_STREAM_FIX_RATE = 128;
+const PA_STREAM_FIX_CHANNELS = 256;
+const PA_STREAM_DONT_MOVE = 512;
+const PA_STREAM_VARIABLE_RATE = 1024;
+const PA_STREAM_PEAK_DETECT = 2048;
+const PA_STREAM_START_MUTED = 4096;
+const PA_STREAM_ADJUST_LATENCY = 8192;
+const PA_STREAM_EARLY_REQUESTS = 16384;
+const PA_STREAM_DONT_INHIBIT_AUTO_SUSPEND = 32768;
+const PA_STREAM_START_UNMUTED = 65536;
+const PA_STREAM_FAIL_ON_SUSPEND = 131072;
+const PA_STREAM_RELATIVE_VOLUME = 262144;
+const PA_STREAM_PASSTHROUGH = 524288;
+const PA_ERR_ACCESS = 1;
+const PA_ERR_COMMAND = 2;
+const PA_ERR_INVALID = 3;
+const PA_ERR_EXIST = 4;
+const PA_ERR_NOENTITY = 5;
+const PA_ERR_CONNECTIONREFUSED = 6;
+const PA_ERR_PROTOCOL = 7;
+const PA_ERR_TIMEOUT = 8;
+const PA_ERR_AUTHKEY = 9;
+const PA_ERR_INTERNAL = 10;
+const PA_ERR_CONNECTIONTERMINATED = 11;
+const PA_ERR_KILLED = 12;
+const PA_ERR_INVALIDSERVER = 13;
+const PA_ERR_MODINITFAILED = 14;
+const PA_ERR_BADSTATE = 15;
+const PA_ERR_NODATA = 16;
+const PA_ERR_VERSION = 17;
+const PA_ERR_TOOLARGE = 18;
+const PA_ERR_NOTSUPPORTED = 19;
+const PA_ERR_UNKNOWN = 20;
+const PA_ERR_NOEXTENSION = 21;
+const PA_ERR_OBSOLETE = 22;
+const PA_ERR_NOTIMPLEMENTED = 23;
+const PA_ERR_FORKED = 24;
+const PA_ERR_IO = 25;
+const PA_ERR_BUSY = 26;
+const PA_ERR_MAX = 27;
+const PA_SEEK_RELATIVE = 0;
+const PA_SEEK_ABSOLUTE = 1;
+const PA_SEEK_RELATIVE_ON_READ = 2;
+const PA_SEEK_RELATIVE_END = 3;
+
+// libpulse-simple.so.0 entry points
+const pa_simple_new = dynlib_sym(pa_simple_lib, "pa_simple_new");
+const pa_simple_free = dynlib_sym(pa_simple_lib, "pa_simple_free");
+const pa_simple_write = dynlib_sym(pa_simple_lib, "pa_simple_write");
+const pa_simple_drain = dynlib_sym(pa_simple_lib, "pa_simple_drain");
+const pa_simple_read = dynlib_sym(pa_simple_lib, "pa_simple_read");
+const pa_simple_get_latency = dynlib_sym(pa_simple_lib, "pa_simple_get_latency");
+const pa_simple_flush = dynlib_sym(pa_simple_lib, "pa_simple_flush");
+
+// libpulse.so.0 core entry points
+const pa_strerror = dynlib_sym(pa_lib, "pa_strerror");
+const pa_sample_spec_valid = dynlib_sym(pa_lib, "pa_sample_spec_valid");
+const pa_frame_size = dynlib_sym(pa_lib, "pa_frame_size");
+const pa_sample_size = dynlib_sym(pa_lib, "pa_sample_size");
+const pa_bytes_per_second = dynlib_sym(pa_lib, "pa_bytes_per_second");
+const pa_usec_to_bytes = dynlib_sym(pa_lib, "pa_usec_to_bytes");
+const pa_bytes_to_usec = dynlib_sym(pa_lib, "pa_bytes_to_usec");
+const pa_sample_spec_init = dynlib_sym(pa_lib, "pa_sample_spec_init");
+const pa_channel_map_init = dynlib_sym(pa_lib, "pa_channel_map_init");
+const pa_channel_map_init_mono = dynlib_sym(pa_lib, "pa_channel_map_init_mono");
+const pa_channel_map_init_stereo = dynlib_sym(pa_lib, "pa_channel_map_init_stereo");
+const pa_channel_map_init_auto = dynlib_sym(pa_lib, "pa_channel_map_init_auto");
+const pa_cvolume_init = dynlib_sym(pa_lib, "pa_cvolume_init");
+const pa_cvolume_set = dynlib_sym(pa_lib, "pa_cvolume_set");
+const pa_sw_volume_from_linear = dynlib_sym(pa_lib, "pa_sw_volume_from_linear");
+const pa_sw_volume_to_linear = dynlib_sym(pa_lib, "pa_sw_volume_to_linear");
+const pa_mainloop_new = dynlib_sym(pa_lib, "pa_mainloop_new");
+const pa_mainloop_free = dynlib_sym(pa_lib, "pa_mainloop_free");
+const pa_mainloop_get_api = dynlib_sym(pa_lib, "pa_mainloop_get_api");
+const pa_mainloop_iterate = dynlib_sym(pa_lib, "pa_mainloop_iterate");
+const pa_mainloop_run = dynlib_sym(pa_lib, "pa_mainloop_run");
+const pa_mainloop_quit = dynlib_sym(pa_lib, "pa_mainloop_quit");
+const pa_threaded_mainloop_new = dynlib_sym(pa_lib, "pa_threaded_mainloop_new");
+const pa_threaded_mainloop_free = dynlib_sym(pa_lib, "pa_threaded_mainloop_free");
+const pa_threaded_mainloop_start = dynlib_sym(pa_lib, "pa_threaded_mainloop_start");
+const pa_threaded_mainloop_stop = dynlib_sym(pa_lib, "pa_threaded_mainloop_stop");
+const pa_threaded_mainloop_lock = dynlib_sym(pa_lib, "pa_threaded_mainloop_lock");
+const pa_threaded_mainloop_unlock = dynlib_sym(pa_lib, "pa_threaded_mainloop_unlock");
+const pa_threaded_mainloop_signal = dynlib_sym(pa_lib, "pa_threaded_mainloop_signal");
+const pa_threaded_mainloop_wait = dynlib_sym(pa_lib, "pa_threaded_mainloop_wait");
+const pa_threaded_mainloop_get_api = dynlib_sym(pa_lib, "pa_threaded_mainloop_get_api");
+const pa_context_new = dynlib_sym(pa_lib, "pa_context_new");
+const pa_context_unref = dynlib_sym(pa_lib, "pa_context_unref");
+const pa_context_connect = dynlib_sym(pa_lib, "pa_context_connect");
+const pa_context_disconnect = dynlib_sym(pa_lib, "pa_context_disconnect");
+const pa_context_get_state = dynlib_sym(pa_lib, "pa_context_get_state");
+const pa_context_set_state_callback = dynlib_sym(pa_lib, "pa_context_set_state_callback");
+const pa_context_errno = dynlib_sym(pa_lib, "pa_context_errno");
+const pa_stream_new = dynlib_sym(pa_lib, "pa_stream_new");
+const pa_stream_unref = dynlib_sym(pa_lib, "pa_stream_unref");
+const pa_stream_connect_playback = dynlib_sym(pa_lib, "pa_stream_connect_playback");
+const pa_stream_connect_record = dynlib_sym(pa_lib, "pa_stream_connect_record");
+const pa_stream_disconnect = dynlib_sym(pa_lib, "pa_stream_disconnect");
+const pa_stream_get_state = dynlib_sym(pa_lib, "pa_stream_get_state");
+const pa_stream_set_state_callback = dynlib_sym(pa_lib, "pa_stream_set_state_callback");
+const pa_stream_set_write_callback = dynlib_sym(pa_lib, "pa_stream_set_write_callback");
+const pa_stream_set_read_callback = dynlib_sym(pa_lib, "pa_stream_set_read_callback");
+const pa_stream_write = dynlib_sym(pa_lib, "pa_stream_write");
+const pa_stream_begin_write = dynlib_sym(pa_lib, "pa_stream_begin_write");
+const pa_stream_cancel_write = dynlib_sym(pa_lib, "pa_stream_cancel_write");
+const pa_stream_peek = dynlib_sym(pa_lib, "pa_stream_peek");
+const pa_stream_drop = dynlib_sym(pa_lib, "pa_stream_drop");
+const pa_stream_writable_size = dynlib_sym(pa_lib, "pa_stream_writable_size");
+const pa_stream_readable_size = dynlib_sym(pa_lib, "pa_stream_readable_size");
+const pa_stream_drain = dynlib_sym(pa_lib, "pa_stream_drain");
+const pa_stream_flush = dynlib_sym(pa_lib, "pa_stream_flush");
+const pa_stream_cork = dynlib_sym(pa_lib, "pa_stream_cork");
+const pa_stream_trigger = dynlib_sym(pa_lib, "pa_stream_trigger");
+const pa_stream_get_latency = dynlib_sym(pa_lib, "pa_stream_get_latency");
+
+// Struct layout helpers (System V AMD64 ABI)
+// pa_sample_spec: { int32 format @0, uint32 rate @4, uint8 channels @8 } (12 bytes)
+proc pa_make_sample_spec(format: int, rate: int, channels: int) -> ptr {
+    const ss = alloc_buf(12);
+    write_i32(ss, format);
+    write_u32(ss + 4, rate);
+    write_u8(ss + 8, channels);
+    return ss;
+}
+
+// pa_buffer_attr: { u32 maxlength @0, u32 tlength @4, u32 prebuf @8, u32 minreq @12, u32 fragsize @16 } (20 bytes)
+proc pa_make_buffer_attr(maxlength: int, tlength: int, prebuf: int, minreq: int, fragsize: int) -> ptr {
+    const attr = alloc_buf(20);
+    write_u32(attr, maxlength);
+    write_u32(attr + 4, tlength);
+    write_u32(attr + 8, prebuf);
+    write_u32(attr + 12, minreq);
+    write_u32(attr + 16, fragsize);
+    return attr;
+}
+
+// Ergonomic libpulse-simple playback helpers
+proc pa_open_playback(app_name: ptr, stream_name: ptr, ss: ptr, attr: ptr, err_ptr: ptr) -> ptr {
+    return dynlib_call(pa_simple_new, 0, app_name, PA_STREAM_PLAYBACK, 0, stream_name, ss, 0, attr, err_ptr);
+}
+proc pa_write(pa: ptr, buf: ptr, bytes: int, err_ptr: ptr) -> int {
+    return dynlib_call(pa_simple_write, pa, buf, bytes, err_ptr);
+}
+proc pa_drain(pa: ptr, err_ptr: ptr) -> int {
+    return dynlib_call(pa_simple_drain, pa, err_ptr);
+}
+proc pa_close(pa: ptr) {
+    dynlib_call(pa_simple_free, pa);
+}

@@ -1,52 +1,641 @@
-// Wayland client bindings for Hashed (Linux amd64).
-// Links directly against libwayland-client.so.0 using Hashed's `link` construct.
+// Full Wayland client + xdg-shell bindings for Hashed (Linux amd64).
+// Generated directly from /usr/share/wayland/wayland.xml and
+// /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml.
 
 link "libwayland-client.so.0";
 
-const BTN_LEFT = 0x110;
-const BTN_RIGHT = 0x111;
-const WL_POINTER_BUTTON_STATE_RELEASED = 0;
-const WL_POINTER_BUTTON_STATE_PRESSED = 1;
-const WL_MARSHAL_FLAG_DESTROY = 1;
-
 const wl_lib = dynlib_open("libwayland-client.so.0");
 
-// Core client entry points
+// Core libwayland-client.so.0 entry points
 const wl_display_connect = dynlib_sym(wl_lib, "wl_display_connect");
+const wl_display_connect_to_fd = dynlib_sym(wl_lib, "wl_display_connect_to_fd");
 const wl_display_disconnect = dynlib_sym(wl_lib, "wl_display_disconnect");
-const wl_display_roundtrip = dynlib_sym(wl_lib, "wl_display_roundtrip");
+const wl_display_get_fd = dynlib_sym(wl_lib, "wl_display_get_fd");
+const wl_display_dispatch = dynlib_sym(wl_lib, "wl_display_dispatch");
+const wl_display_dispatch_queue = dynlib_sym(wl_lib, "wl_display_dispatch_queue");
+const wl_display_dispatch_queue_pending = dynlib_sym(wl_lib, "wl_display_dispatch_queue_pending");
 const wl_display_dispatch_pending = dynlib_sym(wl_lib, "wl_display_dispatch_pending");
+const wl_display_get_error = dynlib_sym(wl_lib, "wl_display_get_error");
+const wl_display_get_protocol_error = dynlib_sym(wl_lib, "wl_display_get_protocol_error");
 const wl_display_flush = dynlib_sym(wl_lib, "wl_display_flush");
+const wl_display_roundtrip_queue = dynlib_sym(wl_lib, "wl_display_roundtrip_queue");
+const wl_display_roundtrip = dynlib_sym(wl_lib, "wl_display_roundtrip");
+const wl_display_create_queue = dynlib_sym(wl_lib, "wl_display_create_queue");
+const wl_display_prepare_read_queue = dynlib_sym(wl_lib, "wl_display_prepare_read_queue");
 const wl_display_prepare_read = dynlib_sym(wl_lib, "wl_display_prepare_read");
+const wl_display_cancel_read = dynlib_sym(wl_lib, "wl_display_cancel_read");
 const wl_display_read_events = dynlib_sym(wl_lib, "wl_display_read_events");
+const wl_event_queue_destroy = dynlib_sym(wl_lib, "wl_event_queue_destroy");
 const wl_proxy_marshal_flags = dynlib_sym(wl_lib, "wl_proxy_marshal_flags");
-const wl_proxy_add_listener = dynlib_sym(wl_lib, "wl_proxy_add_listener");
+const wl_proxy_marshal_array_flags = dynlib_sym(wl_lib, "wl_proxy_marshal_array_flags");
+const wl_proxy_marshal = dynlib_sym(wl_lib, "wl_proxy_marshal");
+const wl_proxy_marshal_array = dynlib_sym(wl_lib, "wl_proxy_marshal_array");
+const wl_proxy_create = dynlib_sym(wl_lib, "wl_proxy_create");
+const wl_proxy_create_wrapper = dynlib_sym(wl_lib, "wl_proxy_create_wrapper");
+const wl_proxy_wrapper_destroy = dynlib_sym(wl_lib, "wl_proxy_wrapper_destroy");
+const wl_proxy_marshal_constructor = dynlib_sym(wl_lib, "wl_proxy_marshal_constructor");
+const wl_proxy_marshal_constructor_versioned = dynlib_sym(wl_lib, "wl_proxy_marshal_constructor_versioned");
+const wl_proxy_marshal_array_constructor = dynlib_sym(wl_lib, "wl_proxy_marshal_array_constructor");
+const wl_proxy_marshal_array_constructor_versioned = dynlib_sym(wl_lib, "wl_proxy_marshal_array_constructor_versioned");
 const wl_proxy_destroy = dynlib_sym(wl_lib, "wl_proxy_destroy");
+const wl_proxy_add_listener = dynlib_sym(wl_lib, "wl_proxy_add_listener");
+const wl_proxy_get_listener = dynlib_sym(wl_lib, "wl_proxy_get_listener");
+const wl_proxy_add_dispatcher = dynlib_sym(wl_lib, "wl_proxy_add_dispatcher");
+const wl_proxy_set_user_data = dynlib_sym(wl_lib, "wl_proxy_set_user_data");
+const wl_proxy_get_user_data = dynlib_sym(wl_lib, "wl_proxy_get_user_data");
 const wl_proxy_get_version = dynlib_sym(wl_lib, "wl_proxy_get_version");
-
-// Core Wayland interface pointers
+const wl_proxy_get_id = dynlib_sym(wl_lib, "wl_proxy_get_id");
+const wl_proxy_set_tag = dynlib_sym(wl_lib, "wl_proxy_set_tag");
+const wl_proxy_get_tag = dynlib_sym(wl_lib, "wl_proxy_get_tag");
+const wl_proxy_get_class = dynlib_sym(wl_lib, "wl_proxy_get_class");
+const wl_proxy_set_queue = dynlib_sym(wl_lib, "wl_proxy_set_queue");
+const wl_log_set_handler_client = dynlib_sym(wl_lib, "wl_log_set_handler_client");
+const wl_display_interface = dynlib_sym(wl_lib, "wl_display_interface");
 const wl_registry_interface = dynlib_sym(wl_lib, "wl_registry_interface");
+const wl_callback_interface = dynlib_sym(wl_lib, "wl_callback_interface");
 const wl_compositor_interface = dynlib_sym(wl_lib, "wl_compositor_interface");
+const wl_shm_pool_interface = dynlib_sym(wl_lib, "wl_shm_pool_interface");
+const wl_shm_interface = dynlib_sym(wl_lib, "wl_shm_interface");
+const wl_buffer_interface = dynlib_sym(wl_lib, "wl_buffer_interface");
+const wl_data_offer_interface = dynlib_sym(wl_lib, "wl_data_offer_interface");
+const wl_data_source_interface = dynlib_sym(wl_lib, "wl_data_source_interface");
+const wl_data_device_interface = dynlib_sym(wl_lib, "wl_data_device_interface");
+const wl_data_device_manager_interface = dynlib_sym(wl_lib, "wl_data_device_manager_interface");
+const wl_shell_interface = dynlib_sym(wl_lib, "wl_shell_interface");
+const wl_shell_surface_interface = dynlib_sym(wl_lib, "wl_shell_surface_interface");
 const wl_surface_interface = dynlib_sym(wl_lib, "wl_surface_interface");
 const wl_seat_interface = dynlib_sym(wl_lib, "wl_seat_interface");
 const wl_pointer_interface = dynlib_sym(wl_lib, "wl_pointer_interface");
+const wl_keyboard_interface = dynlib_sym(wl_lib, "wl_keyboard_interface");
+const wl_touch_interface = dynlib_sym(wl_lib, "wl_touch_interface");
+const wl_output_interface = dynlib_sym(wl_lib, "wl_output_interface");
+const wl_region_interface = dynlib_sym(wl_lib, "wl_region_interface");
+const wl_subcompositor_interface = dynlib_sym(wl_lib, "wl_subcompositor_interface");
+const wl_subsurface_interface = dynlib_sym(wl_lib, "wl_subsurface_interface");
 
-proc display_connect() -> int {
-    return dynlib_call(wl_display_connect, 0);
-}
+// Common Linux input-event button codes
+const BTN_LEFT = 0x110;
+const BTN_RIGHT = 0x111;
+const BTN_MIDDLE = 0x112;
+const WL_MARSHAL_FLAG_DESTROY = 1;
 
-proc display_disconnect(display: int) {
-    return dynlib_call(wl_display_disconnect, display);
-}
+// Fixed-point conversion helpers (24.8 signed fixed)
+proc wl_fixed_to_double(f: int) -> float { return f / 256.0; }
+proc wl_fixed_from_double(d: float) -> int { return d * 256.0; }
 
-proc display_roundtrip(display: int) -> int {
-    return dynlib_call(wl_display_roundtrip, display);
-}
+// ==== wayland.xml (core protocol) ====
+const WL_DISPLAY_VERSION = 1;
+const WL_DISPLAY_SYNC = 0;
+const WL_DISPLAY_GET_REGISTRY = 1;
+const WL_DISPLAY_EV_ERROR = 0;
+const WL_DISPLAY_EV_DELETE_ID = 1;
+const WL_DISPLAY_ERROR_INVALID_OBJECT = 0;
+const WL_DISPLAY_ERROR_INVALID_METHOD = 1;
+const WL_DISPLAY_ERROR_NO_MEMORY = 2;
+const WL_DISPLAY_ERROR_IMPLEMENTATION = 3;
 
-proc display_dispatch_pending(display: int) -> int {
-    return dynlib_call(wl_display_dispatch_pending, display);
-}
+const WL_REGISTRY_VERSION = 1;
+const WL_REGISTRY_BIND = 0;
+const WL_REGISTRY_EV_GLOBAL = 0;
+const WL_REGISTRY_EV_GLOBAL_REMOVE = 1;
 
-proc display_flush(display: int) -> int {
-    return dynlib_call(wl_display_flush, display);
-}
+const WL_CALLBACK_VERSION = 1;
+const WL_CALLBACK_EV_DONE = 0;
+
+const WL_COMPOSITOR_VERSION = 7;
+const WL_COMPOSITOR_CREATE_SURFACE = 0;
+const WL_COMPOSITOR_CREATE_REGION = 1;
+const WL_COMPOSITOR_RELEASE = 2;
+
+const WL_SHM_POOL_VERSION = 3;
+const WL_SHM_POOL_CREATE_BUFFER = 0;
+const WL_SHM_POOL_DESTROY = 1;
+const WL_SHM_POOL_RESIZE = 2;
+const WL_SHM_POOL_ERROR_INVALID_FORMAT = 0;
+const WL_SHM_POOL_ERROR_INVALID_STRIDE = 1;
+
+const WL_SHM_VERSION = 3;
+const WL_SHM_CREATE_POOL = 0;
+const WL_SHM_RELEASE = 1;
+const WL_SHM_EV_FORMAT = 0;
+const WL_SHM_ERROR_INVALID_FORMAT = 0;
+const WL_SHM_ERROR_INVALID_STRIDE = 1;
+const WL_SHM_ERROR_INVALID_FD = 2;
+const WL_SHM_FORMAT_ARGB8888 = 0;
+const WL_SHM_FORMAT_XRGB8888 = 1;
+const WL_SHM_FORMAT_C8 = 0x20203843;
+const WL_SHM_FORMAT_RGB332 = 0x38424752;
+const WL_SHM_FORMAT_BGR233 = 0x38524742;
+const WL_SHM_FORMAT_XRGB4444 = 0x32315258;
+const WL_SHM_FORMAT_XBGR4444 = 0x32314258;
+const WL_SHM_FORMAT_RGBX4444 = 0x32315852;
+const WL_SHM_FORMAT_BGRX4444 = 0x32315842;
+const WL_SHM_FORMAT_ARGB4444 = 0x32315241;
+const WL_SHM_FORMAT_ABGR4444 = 0x32314241;
+const WL_SHM_FORMAT_RGBA4444 = 0x32314152;
+const WL_SHM_FORMAT_BGRA4444 = 0x32314142;
+const WL_SHM_FORMAT_XRGB1555 = 0x35315258;
+const WL_SHM_FORMAT_XBGR1555 = 0x35314258;
+const WL_SHM_FORMAT_RGBX5551 = 0x35315852;
+const WL_SHM_FORMAT_BGRX5551 = 0x35315842;
+const WL_SHM_FORMAT_ARGB1555 = 0x35315241;
+const WL_SHM_FORMAT_ABGR1555 = 0x35314241;
+const WL_SHM_FORMAT_RGBA5551 = 0x35314152;
+const WL_SHM_FORMAT_BGRA5551 = 0x35314142;
+const WL_SHM_FORMAT_RGB565 = 0x36314752;
+const WL_SHM_FORMAT_BGR565 = 0x36314742;
+const WL_SHM_FORMAT_RGB888 = 0x34324752;
+const WL_SHM_FORMAT_BGR888 = 0x34324742;
+const WL_SHM_FORMAT_XBGR8888 = 0x34324258;
+const WL_SHM_FORMAT_RGBX8888 = 0x34325852;
+const WL_SHM_FORMAT_BGRX8888 = 0x34325842;
+const WL_SHM_FORMAT_ABGR8888 = 0x34324241;
+const WL_SHM_FORMAT_RGBA8888 = 0x34324152;
+const WL_SHM_FORMAT_BGRA8888 = 0x34324142;
+const WL_SHM_FORMAT_XRGB2101010 = 0x30335258;
+const WL_SHM_FORMAT_XBGR2101010 = 0x30334258;
+const WL_SHM_FORMAT_RGBX1010102 = 0x30335852;
+const WL_SHM_FORMAT_BGRX1010102 = 0x30335842;
+const WL_SHM_FORMAT_ARGB2101010 = 0x30335241;
+const WL_SHM_FORMAT_ABGR2101010 = 0x30334241;
+const WL_SHM_FORMAT_RGBA1010102 = 0x30334152;
+const WL_SHM_FORMAT_BGRA1010102 = 0x30334142;
+const WL_SHM_FORMAT_YUYV = 0x56595559;
+const WL_SHM_FORMAT_YVYU = 0x55595659;
+const WL_SHM_FORMAT_UYVY = 0x59565955;
+const WL_SHM_FORMAT_VYUY = 0x59555956;
+const WL_SHM_FORMAT_AYUV = 0x56555941;
+const WL_SHM_FORMAT_NV12 = 0x3231564E;
+const WL_SHM_FORMAT_NV21 = 0x3132564E;
+const WL_SHM_FORMAT_NV16 = 0x3631564E;
+const WL_SHM_FORMAT_NV61 = 0x3136564E;
+const WL_SHM_FORMAT_YUV410 = 0x39565559;
+const WL_SHM_FORMAT_YVU410 = 0x39555659;
+const WL_SHM_FORMAT_YUV411 = 0x31315559;
+const WL_SHM_FORMAT_YVU411 = 0x31315659;
+const WL_SHM_FORMAT_YUV420 = 0x32315559;
+const WL_SHM_FORMAT_YVU420 = 0x32315659;
+const WL_SHM_FORMAT_YUV422 = 0x36315559;
+const WL_SHM_FORMAT_YVU422 = 0x36315659;
+const WL_SHM_FORMAT_YUV444 = 0x34325559;
+const WL_SHM_FORMAT_YVU444 = 0x34325659;
+const WL_SHM_FORMAT_R8 = 0x20203852;
+const WL_SHM_FORMAT_R16 = 0x20363152;
+const WL_SHM_FORMAT_RG88 = 0x38384752;
+const WL_SHM_FORMAT_GR88 = 0x38385247;
+const WL_SHM_FORMAT_RG1616 = 0x32334752;
+const WL_SHM_FORMAT_GR1616 = 0x32335247;
+const WL_SHM_FORMAT_XRGB16161616F = 0x48345258;
+const WL_SHM_FORMAT_XBGR16161616F = 0x48344258;
+const WL_SHM_FORMAT_ARGB16161616F = 0x48345241;
+const WL_SHM_FORMAT_ABGR16161616F = 0x48344241;
+const WL_SHM_FORMAT_XYUV8888 = 0x56555958;
+const WL_SHM_FORMAT_VUY888 = 0x34325556;
+const WL_SHM_FORMAT_VUY101010 = 0x30335556;
+const WL_SHM_FORMAT_Y210 = 0x30313259;
+const WL_SHM_FORMAT_Y212 = 0x32313259;
+const WL_SHM_FORMAT_Y216 = 0x36313259;
+const WL_SHM_FORMAT_Y410 = 0x30313459;
+const WL_SHM_FORMAT_Y412 = 0x32313459;
+const WL_SHM_FORMAT_Y416 = 0x36313459;
+const WL_SHM_FORMAT_XVYU2101010 = 0x30335658;
+const WL_SHM_FORMAT_XVYU12_16161616 = 0x36335658;
+const WL_SHM_FORMAT_XVYU16161616 = 0x38345658;
+const WL_SHM_FORMAT_Y0L0 = 0x304C3059;
+const WL_SHM_FORMAT_X0L0 = 0x304C3058;
+const WL_SHM_FORMAT_Y0L2 = 0x324C3059;
+const WL_SHM_FORMAT_X0L2 = 0x324C3058;
+const WL_SHM_FORMAT_YUV420_8BIT = 0x38305559;
+const WL_SHM_FORMAT_YUV420_10BIT = 0x30315559;
+const WL_SHM_FORMAT_XRGB8888_A8 = 0x38415258;
+const WL_SHM_FORMAT_XBGR8888_A8 = 0x38414258;
+const WL_SHM_FORMAT_RGBX8888_A8 = 0x38415852;
+const WL_SHM_FORMAT_BGRX8888_A8 = 0x38415842;
+const WL_SHM_FORMAT_RGB888_A8 = 0x38413852;
+const WL_SHM_FORMAT_BGR888_A8 = 0x38413842;
+const WL_SHM_FORMAT_RGB565_A8 = 0x38413552;
+const WL_SHM_FORMAT_BGR565_A8 = 0x38413542;
+const WL_SHM_FORMAT_NV24 = 0x3432564E;
+const WL_SHM_FORMAT_NV42 = 0x3234564E;
+const WL_SHM_FORMAT_P210 = 0x30313250;
+const WL_SHM_FORMAT_P010 = 0x30313050;
+const WL_SHM_FORMAT_P012 = 0x32313050;
+const WL_SHM_FORMAT_P016 = 0x36313050;
+const WL_SHM_FORMAT_AXBXGXRX106106106106 = 0x30314241;
+const WL_SHM_FORMAT_NV15 = 0x3531564E;
+const WL_SHM_FORMAT_Q410 = 0x30313451;
+const WL_SHM_FORMAT_Q401 = 0x31303451;
+const WL_SHM_FORMAT_XRGB16161616 = 0x38345258;
+const WL_SHM_FORMAT_XBGR16161616 = 0x38344258;
+const WL_SHM_FORMAT_ARGB16161616 = 0x38345241;
+const WL_SHM_FORMAT_ABGR16161616 = 0x38344241;
+const WL_SHM_FORMAT_C1 = 0x20203143;
+const WL_SHM_FORMAT_C2 = 0x20203243;
+const WL_SHM_FORMAT_C4 = 0x20203443;
+const WL_SHM_FORMAT_D1 = 0x20203144;
+const WL_SHM_FORMAT_D2 = 0x20203244;
+const WL_SHM_FORMAT_D4 = 0x20203444;
+const WL_SHM_FORMAT_D8 = 0x20203844;
+const WL_SHM_FORMAT_R1 = 0x20203152;
+const WL_SHM_FORMAT_R2 = 0x20203252;
+const WL_SHM_FORMAT_R4 = 0x20203452;
+const WL_SHM_FORMAT_R10 = 0x20303152;
+const WL_SHM_FORMAT_R12 = 0x20323152;
+const WL_SHM_FORMAT_AVUY8888 = 0x59555641;
+const WL_SHM_FORMAT_XVUY8888 = 0x59555658;
+const WL_SHM_FORMAT_P030 = 0x30333050;
+const WL_SHM_FORMAT_RGB161616 = 0x38344752;
+const WL_SHM_FORMAT_BGR161616 = 0x38344742;
+const WL_SHM_FORMAT_R16F = 0x48202052;
+const WL_SHM_FORMAT_GR1616F = 0x48205247;
+const WL_SHM_FORMAT_BGR161616F = 0x48524742;
+const WL_SHM_FORMAT_R32F = 0x46202052;
+const WL_SHM_FORMAT_GR3232F = 0x46205247;
+const WL_SHM_FORMAT_BGR323232F = 0x46524742;
+const WL_SHM_FORMAT_ABGR32323232F = 0x46384241;
+const WL_SHM_FORMAT_NV20 = 0x3032564E;
+const WL_SHM_FORMAT_NV30 = 0x3033564E;
+const WL_SHM_FORMAT_S010 = 0x30313053;
+const WL_SHM_FORMAT_S210 = 0x30313253;
+const WL_SHM_FORMAT_S410 = 0x30313453;
+const WL_SHM_FORMAT_S012 = 0x32313053;
+const WL_SHM_FORMAT_S212 = 0x32313253;
+const WL_SHM_FORMAT_S412 = 0x32313453;
+const WL_SHM_FORMAT_S016 = 0x36313053;
+const WL_SHM_FORMAT_S216 = 0x36313253;
+const WL_SHM_FORMAT_S416 = 0x36313453;
+const WL_SHM_FORMAT_XVUY2101010 = 0x30335958;
+const WL_SHM_FORMAT_P230 = 0x30333250;
+const WL_SHM_FORMAT_T430 = 0x30333454;
+const WL_SHM_FORMAT_Y8 = 0x59455247;
+const WL_SHM_FORMAT_XYYY2101010 = 0x34415059;
+
+const WL_BUFFER_VERSION = 1;
+const WL_BUFFER_DESTROY = 0;
+const WL_BUFFER_EV_RELEASE = 0;
+
+const WL_DATA_OFFER_VERSION = 4;
+const WL_DATA_OFFER_ACCEPT = 0;
+const WL_DATA_OFFER_RECEIVE = 1;
+const WL_DATA_OFFER_DESTROY = 2;
+const WL_DATA_OFFER_FINISH = 3;
+const WL_DATA_OFFER_SET_ACTIONS = 4;
+const WL_DATA_OFFER_EV_OFFER = 0;
+const WL_DATA_OFFER_EV_SOURCE_ACTIONS = 1;
+const WL_DATA_OFFER_EV_ACTION = 2;
+const WL_DATA_OFFER_ERROR_INVALID_FINISH = 0;
+const WL_DATA_OFFER_ERROR_INVALID_ACTION_MASK = 1;
+const WL_DATA_OFFER_ERROR_INVALID_ACTION = 2;
+const WL_DATA_OFFER_ERROR_INVALID_OFFER = 3;
+
+const WL_DATA_SOURCE_VERSION = 4;
+const WL_DATA_SOURCE_OFFER = 0;
+const WL_DATA_SOURCE_DESTROY = 1;
+const WL_DATA_SOURCE_SET_ACTIONS = 2;
+const WL_DATA_SOURCE_EV_TARGET = 0;
+const WL_DATA_SOURCE_EV_SEND = 1;
+const WL_DATA_SOURCE_EV_CANCELLED = 2;
+const WL_DATA_SOURCE_EV_DND_DROP_PERFORMED = 3;
+const WL_DATA_SOURCE_EV_DND_FINISHED = 4;
+const WL_DATA_SOURCE_EV_ACTION = 5;
+const WL_DATA_SOURCE_ERROR_INVALID_ACTION_MASK = 0;
+const WL_DATA_SOURCE_ERROR_INVALID_SOURCE = 1;
+
+const WL_DATA_DEVICE_VERSION = 4;
+const WL_DATA_DEVICE_START_DRAG = 0;
+const WL_DATA_DEVICE_SET_SELECTION = 1;
+const WL_DATA_DEVICE_RELEASE = 2;
+const WL_DATA_DEVICE_EV_DATA_OFFER = 0;
+const WL_DATA_DEVICE_EV_ENTER = 1;
+const WL_DATA_DEVICE_EV_LEAVE = 2;
+const WL_DATA_DEVICE_EV_MOTION = 3;
+const WL_DATA_DEVICE_EV_DROP = 4;
+const WL_DATA_DEVICE_EV_SELECTION = 5;
+const WL_DATA_DEVICE_ERROR_ROLE = 0;
+const WL_DATA_DEVICE_ERROR_USED_SOURCE = 1;
+
+const WL_DATA_DEVICE_MANAGER_VERSION = 4;
+const WL_DATA_DEVICE_MANAGER_CREATE_DATA_SOURCE = 0;
+const WL_DATA_DEVICE_MANAGER_GET_DATA_DEVICE = 1;
+const WL_DATA_DEVICE_MANAGER_RELEASE = 2;
+const WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE = 0;
+const WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY = 1;
+const WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE = 2;
+const WL_DATA_DEVICE_MANAGER_DND_ACTION_ASK = 4;
+
+const WL_SHELL_VERSION = 1;
+const WL_SHELL_GET_SHELL_SURFACE = 0;
+const WL_SHELL_ERROR_ROLE = 0;
+
+const WL_SHELL_SURFACE_VERSION = 1;
+const WL_SHELL_SURFACE_PONG = 0;
+const WL_SHELL_SURFACE_MOVE = 1;
+const WL_SHELL_SURFACE_RESIZE = 2;
+const WL_SHELL_SURFACE_SET_TOPLEVEL = 3;
+const WL_SHELL_SURFACE_SET_TRANSIENT = 4;
+const WL_SHELL_SURFACE_SET_FULLSCREEN = 5;
+const WL_SHELL_SURFACE_SET_POPUP = 6;
+const WL_SHELL_SURFACE_SET_MAXIMIZED = 7;
+const WL_SHELL_SURFACE_SET_TITLE = 8;
+const WL_SHELL_SURFACE_SET_CLASS = 9;
+const WL_SHELL_SURFACE_EV_PING = 0;
+const WL_SHELL_SURFACE_EV_CONFIGURE = 1;
+const WL_SHELL_SURFACE_EV_POPUP_DONE = 2;
+const WL_SHELL_SURFACE_RESIZE_NONE = 0;
+const WL_SHELL_SURFACE_RESIZE_TOP = 1;
+const WL_SHELL_SURFACE_RESIZE_BOTTOM = 2;
+const WL_SHELL_SURFACE_RESIZE_LEFT = 4;
+const WL_SHELL_SURFACE_RESIZE_TOP_LEFT = 5;
+const WL_SHELL_SURFACE_RESIZE_BOTTOM_LEFT = 6;
+const WL_SHELL_SURFACE_RESIZE_RIGHT = 8;
+const WL_SHELL_SURFACE_RESIZE_TOP_RIGHT = 9;
+const WL_SHELL_SURFACE_RESIZE_BOTTOM_RIGHT = 10;
+const WL_SHELL_SURFACE_TRANSIENT_INACTIVE = 0x1;
+const WL_SHELL_SURFACE_FULLSCREEN_METHOD_DEFAULT = 0;
+const WL_SHELL_SURFACE_FULLSCREEN_METHOD_SCALE = 1;
+const WL_SHELL_SURFACE_FULLSCREEN_METHOD_DRIVER = 2;
+const WL_SHELL_SURFACE_FULLSCREEN_METHOD_FILL = 3;
+
+const WL_SURFACE_VERSION = 7;
+const WL_SURFACE_DESTROY = 0;
+const WL_SURFACE_ATTACH = 1;
+const WL_SURFACE_DAMAGE = 2;
+const WL_SURFACE_FRAME = 3;
+const WL_SURFACE_SET_OPAQUE_REGION = 4;
+const WL_SURFACE_SET_INPUT_REGION = 5;
+const WL_SURFACE_COMMIT = 6;
+const WL_SURFACE_SET_BUFFER_TRANSFORM = 7;
+const WL_SURFACE_SET_BUFFER_SCALE = 8;
+const WL_SURFACE_DAMAGE_BUFFER = 9;
+const WL_SURFACE_OFFSET = 10;
+const WL_SURFACE_GET_RELEASE = 11;
+const WL_SURFACE_EV_ENTER = 0;
+const WL_SURFACE_EV_LEAVE = 1;
+const WL_SURFACE_EV_PREFERRED_BUFFER_SCALE = 2;
+const WL_SURFACE_EV_PREFERRED_BUFFER_TRANSFORM = 3;
+const WL_SURFACE_ERROR_INVALID_SCALE = 0;
+const WL_SURFACE_ERROR_INVALID_TRANSFORM = 1;
+const WL_SURFACE_ERROR_INVALID_SIZE = 2;
+const WL_SURFACE_ERROR_INVALID_OFFSET = 3;
+const WL_SURFACE_ERROR_DEFUNCT_ROLE_OBJECT = 4;
+const WL_SURFACE_ERROR_NO_BUFFER = 5;
+
+const WL_SEAT_VERSION = 11;
+const WL_SEAT_GET_POINTER = 0;
+const WL_SEAT_GET_KEYBOARD = 1;
+const WL_SEAT_GET_TOUCH = 2;
+const WL_SEAT_RELEASE = 3;
+const WL_SEAT_EV_CAPABILITIES = 0;
+const WL_SEAT_EV_NAME = 1;
+const WL_SEAT_CAPABILITY_POINTER = 1;
+const WL_SEAT_CAPABILITY_KEYBOARD = 2;
+const WL_SEAT_CAPABILITY_TOUCH = 4;
+const WL_SEAT_ERROR_MISSING_CAPABILITY = 0;
+
+const WL_POINTER_VERSION = 11;
+const WL_POINTER_SET_CURSOR = 0;
+const WL_POINTER_RELEASE = 1;
+const WL_POINTER_EV_ENTER = 0;
+const WL_POINTER_EV_LEAVE = 1;
+const WL_POINTER_EV_MOTION = 2;
+const WL_POINTER_EV_BUTTON = 3;
+const WL_POINTER_EV_AXIS = 4;
+const WL_POINTER_EV_FRAME = 5;
+const WL_POINTER_EV_AXIS_SOURCE = 6;
+const WL_POINTER_EV_AXIS_STOP = 7;
+const WL_POINTER_EV_AXIS_DISCRETE = 8;
+const WL_POINTER_EV_AXIS_VALUE120 = 9;
+const WL_POINTER_EV_AXIS_RELATIVE_DIRECTION = 10;
+const WL_POINTER_EV_WARP = 11;
+const WL_POINTER_ERROR_ROLE = 0;
+const WL_POINTER_BUTTON_STATE_RELEASED = 0;
+const WL_POINTER_BUTTON_STATE_PRESSED = 1;
+const WL_POINTER_AXIS_VERTICAL_SCROLL = 0;
+const WL_POINTER_AXIS_HORIZONTAL_SCROLL = 1;
+const WL_POINTER_AXIS_SOURCE_WHEEL = 0;
+const WL_POINTER_AXIS_SOURCE_FINGER = 1;
+const WL_POINTER_AXIS_SOURCE_CONTINUOUS = 2;
+const WL_POINTER_AXIS_SOURCE_WHEEL_TILT = 3;
+const WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL = 0;
+const WL_POINTER_AXIS_RELATIVE_DIRECTION_INVERTED = 1;
+
+const WL_KEYBOARD_VERSION = 11;
+const WL_KEYBOARD_RELEASE = 0;
+const WL_KEYBOARD_EV_KEYMAP = 0;
+const WL_KEYBOARD_EV_ENTER = 1;
+const WL_KEYBOARD_EV_LEAVE = 2;
+const WL_KEYBOARD_EV_KEY = 3;
+const WL_KEYBOARD_EV_MODIFIERS = 4;
+const WL_KEYBOARD_EV_REPEAT_INFO = 5;
+const WL_KEYBOARD_KEYMAP_FORMAT_NO_KEYMAP = 0;
+const WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 = 1;
+const WL_KEYBOARD_KEY_STATE_RELEASED = 0;
+const WL_KEYBOARD_KEY_STATE_PRESSED = 1;
+const WL_KEYBOARD_KEY_STATE_REPEATED = 2;
+
+const WL_TOUCH_VERSION = 11;
+const WL_TOUCH_RELEASE = 0;
+const WL_TOUCH_EV_DOWN = 0;
+const WL_TOUCH_EV_UP = 1;
+const WL_TOUCH_EV_MOTION = 2;
+const WL_TOUCH_EV_FRAME = 3;
+const WL_TOUCH_EV_CANCEL = 4;
+const WL_TOUCH_EV_SHAPE = 5;
+const WL_TOUCH_EV_ORIENTATION = 6;
+
+const WL_OUTPUT_VERSION = 4;
+const WL_OUTPUT_RELEASE = 0;
+const WL_OUTPUT_EV_GEOMETRY = 0;
+const WL_OUTPUT_EV_MODE = 1;
+const WL_OUTPUT_EV_DONE = 2;
+const WL_OUTPUT_EV_SCALE = 3;
+const WL_OUTPUT_EV_NAME = 4;
+const WL_OUTPUT_EV_DESCRIPTION = 5;
+const WL_OUTPUT_SUBPIXEL_UNKNOWN = 0;
+const WL_OUTPUT_SUBPIXEL_NONE = 1;
+const WL_OUTPUT_SUBPIXEL_HORIZONTAL_RGB = 2;
+const WL_OUTPUT_SUBPIXEL_HORIZONTAL_BGR = 3;
+const WL_OUTPUT_SUBPIXEL_VERTICAL_RGB = 4;
+const WL_OUTPUT_SUBPIXEL_VERTICAL_BGR = 5;
+const WL_OUTPUT_TRANSFORM_NORMAL = 0;
+const WL_OUTPUT_TRANSFORM_90 = 1;
+const WL_OUTPUT_TRANSFORM_180 = 2;
+const WL_OUTPUT_TRANSFORM_270 = 3;
+const WL_OUTPUT_TRANSFORM_FLIPPED = 4;
+const WL_OUTPUT_TRANSFORM_FLIPPED_90 = 5;
+const WL_OUTPUT_TRANSFORM_FLIPPED_180 = 6;
+const WL_OUTPUT_TRANSFORM_FLIPPED_270 = 7;
+const WL_OUTPUT_MODE_CURRENT = 0x1;
+const WL_OUTPUT_MODE_PREFERRED = 0x2;
+
+const WL_REGION_VERSION = 7;
+const WL_REGION_DESTROY = 0;
+const WL_REGION_ADD = 1;
+const WL_REGION_SUBTRACT = 2;
+
+const WL_SUBCOMPOSITOR_VERSION = 1;
+const WL_SUBCOMPOSITOR_DESTROY = 0;
+const WL_SUBCOMPOSITOR_GET_SUBSURFACE = 1;
+const WL_SUBCOMPOSITOR_ERROR_BAD_SURFACE = 0;
+const WL_SUBCOMPOSITOR_ERROR_BAD_PARENT = 1;
+
+const WL_SUBSURFACE_VERSION = 1;
+const WL_SUBSURFACE_DESTROY = 0;
+const WL_SUBSURFACE_SET_POSITION = 1;
+const WL_SUBSURFACE_PLACE_ABOVE = 2;
+const WL_SUBSURFACE_PLACE_BELOW = 3;
+const WL_SUBSURFACE_SET_SYNC = 4;
+const WL_SUBSURFACE_SET_DESYNC = 5;
+const WL_SUBSURFACE_ERROR_BAD_SURFACE = 0;
+
+const WL_FIXES_VERSION = 2;
+const WL_FIXES_DESTROY = 0;
+const WL_FIXES_DESTROY_REGISTRY = 1;
+const WL_FIXES_ACK_GLOBAL_REMOVE = 2;
+const WL_FIXES_ERROR_INVALID_ACK_REMOVE = 0;
+
+// ==== xdg-shell.xml (stable) ====
+const XDG_WM_BASE_VERSION = 7;
+const XDG_WM_BASE_DESTROY = 0;
+const XDG_WM_BASE_CREATE_POSITIONER = 1;
+const XDG_WM_BASE_GET_XDG_SURFACE = 2;
+const XDG_WM_BASE_PONG = 3;
+const XDG_WM_BASE_EV_PING = 0;
+const XDG_WM_BASE_ERROR_ROLE = 0;
+const XDG_WM_BASE_ERROR_DEFUNCT_SURFACES = 1;
+const XDG_WM_BASE_ERROR_NOT_THE_TOPMOST_POPUP = 2;
+const XDG_WM_BASE_ERROR_INVALID_POPUP_PARENT = 3;
+const XDG_WM_BASE_ERROR_INVALID_SURFACE_STATE = 4;
+const XDG_WM_BASE_ERROR_INVALID_POSITIONER = 5;
+const XDG_WM_BASE_ERROR_UNRESPONSIVE = 6;
+
+const XDG_POSITIONER_VERSION = 7;
+const XDG_POSITIONER_DESTROY = 0;
+const XDG_POSITIONER_SET_SIZE = 1;
+const XDG_POSITIONER_SET_ANCHOR_RECT = 2;
+const XDG_POSITIONER_SET_ANCHOR = 3;
+const XDG_POSITIONER_SET_GRAVITY = 4;
+const XDG_POSITIONER_SET_CONSTRAINT_ADJUSTMENT = 5;
+const XDG_POSITIONER_SET_OFFSET = 6;
+const XDG_POSITIONER_SET_REACTIVE = 7;
+const XDG_POSITIONER_SET_PARENT_SIZE = 8;
+const XDG_POSITIONER_SET_PARENT_CONFIGURE = 9;
+const XDG_POSITIONER_ERROR_INVALID_INPUT = 0;
+const XDG_POSITIONER_ANCHOR_NONE = 0;
+const XDG_POSITIONER_ANCHOR_TOP = 1;
+const XDG_POSITIONER_ANCHOR_BOTTOM = 2;
+const XDG_POSITIONER_ANCHOR_LEFT = 3;
+const XDG_POSITIONER_ANCHOR_RIGHT = 4;
+const XDG_POSITIONER_ANCHOR_TOP_LEFT = 5;
+const XDG_POSITIONER_ANCHOR_BOTTOM_LEFT = 6;
+const XDG_POSITIONER_ANCHOR_TOP_RIGHT = 7;
+const XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT = 8;
+const XDG_POSITIONER_GRAVITY_NONE = 0;
+const XDG_POSITIONER_GRAVITY_TOP = 1;
+const XDG_POSITIONER_GRAVITY_BOTTOM = 2;
+const XDG_POSITIONER_GRAVITY_LEFT = 3;
+const XDG_POSITIONER_GRAVITY_RIGHT = 4;
+const XDG_POSITIONER_GRAVITY_TOP_LEFT = 5;
+const XDG_POSITIONER_GRAVITY_BOTTOM_LEFT = 6;
+const XDG_POSITIONER_GRAVITY_TOP_RIGHT = 7;
+const XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT = 8;
+const XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_NONE = 0;
+const XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X = 1;
+const XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y = 2;
+const XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X = 4;
+const XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y = 8;
+const XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_X = 16;
+const XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_Y = 32;
+
+const XDG_SURFACE_VERSION = 7;
+const XDG_SURFACE_DESTROY = 0;
+const XDG_SURFACE_GET_TOPLEVEL = 1;
+const XDG_SURFACE_GET_POPUP = 2;
+const XDG_SURFACE_SET_WINDOW_GEOMETRY = 3;
+const XDG_SURFACE_ACK_CONFIGURE = 4;
+const XDG_SURFACE_EV_CONFIGURE = 0;
+const XDG_SURFACE_ERROR_NOT_CONSTRUCTED = 1;
+const XDG_SURFACE_ERROR_ALREADY_CONSTRUCTED = 2;
+const XDG_SURFACE_ERROR_UNCONFIGURED_BUFFER = 3;
+const XDG_SURFACE_ERROR_INVALID_SERIAL = 4;
+const XDG_SURFACE_ERROR_INVALID_SIZE = 5;
+const XDG_SURFACE_ERROR_DEFUNCT_ROLE_OBJECT = 6;
+
+const XDG_TOPLEVEL_VERSION = 7;
+const XDG_TOPLEVEL_DESTROY = 0;
+const XDG_TOPLEVEL_SET_PARENT = 1;
+const XDG_TOPLEVEL_SET_TITLE = 2;
+const XDG_TOPLEVEL_SET_APP_ID = 3;
+const XDG_TOPLEVEL_SHOW_WINDOW_MENU = 4;
+const XDG_TOPLEVEL_MOVE = 5;
+const XDG_TOPLEVEL_RESIZE = 6;
+const XDG_TOPLEVEL_SET_MAX_SIZE = 7;
+const XDG_TOPLEVEL_SET_MIN_SIZE = 8;
+const XDG_TOPLEVEL_SET_MAXIMIZED = 9;
+const XDG_TOPLEVEL_UNSET_MAXIMIZED = 10;
+const XDG_TOPLEVEL_SET_FULLSCREEN = 11;
+const XDG_TOPLEVEL_UNSET_FULLSCREEN = 12;
+const XDG_TOPLEVEL_SET_MINIMIZED = 13;
+const XDG_TOPLEVEL_EV_CONFIGURE = 0;
+const XDG_TOPLEVEL_EV_CLOSE = 1;
+const XDG_TOPLEVEL_EV_CONFIGURE_BOUNDS = 2;
+const XDG_TOPLEVEL_EV_WM_CAPABILITIES = 3;
+const XDG_TOPLEVEL_ERROR_INVALID_RESIZE_EDGE = 0;
+const XDG_TOPLEVEL_ERROR_INVALID_PARENT = 1;
+const XDG_TOPLEVEL_ERROR_INVALID_SIZE = 2;
+const XDG_TOPLEVEL_RESIZE_EDGE_NONE = 0;
+const XDG_TOPLEVEL_RESIZE_EDGE_TOP = 1;
+const XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM = 2;
+const XDG_TOPLEVEL_RESIZE_EDGE_LEFT = 4;
+const XDG_TOPLEVEL_RESIZE_EDGE_TOP_LEFT = 5;
+const XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT = 6;
+const XDG_TOPLEVEL_RESIZE_EDGE_RIGHT = 8;
+const XDG_TOPLEVEL_RESIZE_EDGE_TOP_RIGHT = 9;
+const XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT = 10;
+const XDG_TOPLEVEL_STATE_MAXIMIZED = 1;
+const XDG_TOPLEVEL_STATE_FULLSCREEN = 2;
+const XDG_TOPLEVEL_STATE_RESIZING = 3;
+const XDG_TOPLEVEL_STATE_ACTIVATED = 4;
+const XDG_TOPLEVEL_STATE_TILED_LEFT = 5;
+const XDG_TOPLEVEL_STATE_TILED_RIGHT = 6;
+const XDG_TOPLEVEL_STATE_TILED_TOP = 7;
+const XDG_TOPLEVEL_STATE_TILED_BOTTOM = 8;
+const XDG_TOPLEVEL_STATE_SUSPENDED = 9;
+const XDG_TOPLEVEL_STATE_CONSTRAINED_LEFT = 10;
+const XDG_TOPLEVEL_STATE_CONSTRAINED_RIGHT = 11;
+const XDG_TOPLEVEL_STATE_CONSTRAINED_TOP = 12;
+const XDG_TOPLEVEL_STATE_CONSTRAINED_BOTTOM = 13;
+const XDG_TOPLEVEL_WM_CAPABILITIES_WINDOW_MENU = 1;
+const XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE = 2;
+const XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN = 3;
+const XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE = 4;
+
+const XDG_POPUP_VERSION = 7;
+const XDG_POPUP_DESTROY = 0;
+const XDG_POPUP_GRAB = 1;
+const XDG_POPUP_REPOSITION = 2;
+const XDG_POPUP_EV_CONFIGURE = 0;
+const XDG_POPUP_EV_POPUP_DONE = 1;
+const XDG_POPUP_EV_REPOSITIONED = 2;
+const XDG_POPUP_ERROR_INVALID_GRAB = 0;
+
+// Ergonomic core client helpers
+proc wl_connect(name: ptr) -> ptr { return dynlib_call(wl_display_connect, name); }
+proc wl_disconnect(dpy: ptr) { dynlib_call(wl_display_disconnect, dpy); }
+proc wl_roundtrip(dpy: ptr) -> int { return dynlib_call(wl_display_roundtrip, dpy); }
+proc wl_dispatch_pending(dpy: ptr) -> int { return dynlib_call(wl_display_dispatch_pending, dpy); }
+proc wl_flush(dpy: ptr) -> int { return dynlib_call(wl_display_flush, dpy); }
+proc wl_get_fd(dpy: ptr) -> int { return dynlib_call(wl_display_get_fd, dpy); }
+proc wl_prepare_read(dpy: ptr) -> int { return dynlib_call(wl_display_prepare_read, dpy); }
+proc wl_read_events(dpy: ptr) -> int { return dynlib_call(wl_display_read_events, dpy); }
+proc wl_cancel_read(dpy: ptr) { dynlib_call(wl_display_cancel_read, dpy); }
+proc wl_add_listener(proxy: ptr, listener: ptr, data: ptr) -> int { return dynlib_call(wl_proxy_add_listener, proxy, listener, data); }
+proc wl_destroy_proxy(proxy: ptr) { dynlib_call(wl_proxy_destroy, proxy); }
+proc wl_get_version(proxy: ptr) -> int { return dynlib_call(wl_proxy_get_version, proxy); }
+proc wl_get_registry(dpy: ptr) -> ptr { return dynlib_call(wl_proxy_marshal_flags, dpy, WL_DISPLAY_GET_REGISTRY, wl_registry_interface, wl_get_version(dpy), 0, 0); }
+proc wl_registry_bind(reg: ptr, name: int, iface: ptr, version: int) -> ptr { return dynlib_call(wl_proxy_marshal_flags, reg, WL_REGISTRY_BIND, iface, version, 0, name, read_u64(iface), version, 0); }
+proc wl_compositor_create_surface(comp: ptr) -> ptr { return dynlib_call(wl_proxy_marshal_flags, comp, WL_COMPOSITOR_CREATE_SURFACE, wl_surface_interface, wl_get_version(comp), 0, 0); }
+proc wl_surface_commit(surf: ptr) { dynlib_call(wl_proxy_marshal_flags, surf, WL_SURFACE_COMMIT, 0, wl_get_version(surf), 0); }
+proc wl_seat_get_pointer(seat: ptr) -> ptr { return dynlib_call(wl_proxy_marshal_flags, seat, WL_SEAT_GET_POINTER, wl_pointer_interface, wl_get_version(seat), 0, 0); }
+proc wl_seat_get_keyboard(seat: ptr) -> ptr { return dynlib_call(wl_proxy_marshal_flags, seat, WL_SEAT_GET_KEYBOARD, wl_keyboard_interface, wl_get_version(seat), 0, 0); }
+proc wl_seat_get_touch(seat: ptr) -> ptr { return dynlib_call(wl_proxy_marshal_flags, seat, WL_SEAT_GET_TOUCH, wl_touch_interface, wl_get_version(seat), 0, 0); }
