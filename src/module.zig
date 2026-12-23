@@ -4,6 +4,7 @@ const ast = @import("ast.zig");
 const parser_mod = @import("parser.zig");
 const value = @import("value.zig");
 const eval = @import("eval.zig");
+const c_compiler = @import("c_compiler.zig");
 
 pub const ChildModule = struct {
     name: []const u8,
@@ -14,8 +15,10 @@ pub const Module = struct {
     name: []const u8,
     path: []const u8,
     is_dir: bool,
+    is_c: bool = false,
     source: ?[]const u8 = null,
     program: ?ast.Program = null,
+    c_unit: ?c_compiler.CUnit = null,
     children: []const ChildModule = &.{},
     error_msg: ?[]const u8 = null,
     error_line: usize = 0,
@@ -26,7 +29,24 @@ pub const Module = struct {
         if (stat.kind == .directory) {
             return loadDir(io, allocator, path);
         }
+        if (std.mem.endsWith(u8, path, ".c")) {
+            return loadCFile(io, allocator, path);
+        }
         return loadFile(io, allocator, path);
+    }
+
+    pub fn loadCFile(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !*Module {
+        const source = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .unlimited);
+        const mod = try allocator.create(Module);
+        mod.* = .{
+            .name = stemFromPath(path),
+            .path = try allocator.dupe(u8, path),
+            .is_dir = false,
+            .is_c = true,
+            .source = source,
+            .c_unit = try c_compiler.compileC23(allocator, source),
+        };
+        return mod;
     }
 
     pub fn loadFile(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !*Module {
@@ -84,6 +104,12 @@ pub const Module = struct {
                         .name = child.name,
                         .module = child,
                     });
+                } else if (std.mem.endsWith(u8, entry.name, ".c")) {
+                    const child = try loadCFile(io, allocator, child_path);
+                    try children.append(allocator, .{
+                        .name = child.name,
+                        .module = child,
+                    });
                 }
             } else if (entry.kind == .directory) {
                 const child = try loadDir(io, allocator, child_path);
@@ -108,11 +134,14 @@ pub const Module = struct {
         for (0..indent) |_| try w.writeByte(' ');
         try w.print("Module({s}{s}, path=\"{s}\")\n", .{
             self.name,
-            if (self.is_dir) "/" else "",
+            if (self.is_dir) "/" else if (self.is_c) ".c" else "",
             self.path,
         });
         for (self.children) |child| {
             try child.module.dumpAst(w, indent + 2);
+        }
+        if (self.c_unit) |cu| {
+            try cu.dump(w);
         }
         if (self.program) |prog| {
             for (prog.build_blocks) |bb| {
@@ -157,6 +186,13 @@ pub const Module = struct {
 
     fn evalInternal(self: *const Module, ev: *eval.Evaluator) eval.EvalError!ModuleEvalResult {
         const allocator = ev.allocator;
+        if (self.is_c) {
+            const exports = if (self.c_unit) |cu| try cu.toHashedStruct(allocator) else value.Value.unit;
+            return .{
+                .last = exports,
+                .exports = exports,
+            };
+        }
         const mod_env = try ev.allocEnv(null);
         try eval.Evaluator.initGlobals(mod_env);
 
@@ -199,6 +235,9 @@ fn stemFromPath(path: []const u8) []const u8 {
     const base = baseNameFromPath(path);
     if (std.mem.endsWith(u8, base, ".hd")) {
         return base[0 .. base.len - 3];
+    }
+    if (std.mem.endsWith(u8, base, ".c")) {
+        return base[0 .. base.len - 2];
     }
     return base;
 }
