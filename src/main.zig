@@ -6,6 +6,7 @@ const value = @import("value.zig");
 const eval = @import("eval.zig");
 const module = @import("module.zig");
 const c_compiler = @import("c_compiler.zig");
+const codegen_x64 = @import("codegen_x64.zig");
 
 const ns_per_s: u128 = std.time.ns_per_s;
 const s_per_min: u128 = 60;
@@ -37,12 +38,12 @@ pub fn writeElapsed(w: *std.Io.Writer, ns_signed: i96) std.Io.Writer.Error!void 
 fn printUsage(w: *std.Io.Writer) !void {
     try w.writeAll(
         \\Usage:
-        \\  hashed <path>         Run a Hashed file (leaf module) or directory module
-        \\  hashed run <path>     Run a Hashed file or directory module
-        \\  hashed build <path>   Execute global build { ... } blocks at compile time
-        \\  hashed tokens <path>  Print lexer tokens (file or module.hd)
-        \\  hashed ast <path>     Print parsed AST for file or module tree
-        \\  hashed c <file.c>     Invoke the built-in C23 compiler on a C source file
+        \\  hashed <path> [-o <out>]  Compile a Hashed file or directory module to a Linux x86_64 binary
+        \\  hashed build <path>       Execute global build { ... } blocks and compile
+        \\  hashed run <path>         Run a Hashed file or directory module
+        \\  hashed tokens <path>      Print lexer tokens (file or module.hd)
+        \\  hashed ast <path>         Print parsed AST for file or module tree
+        \\  hashed c <file.c>         Invoke the built-in C23 compiler on a C source file
         \\
     );
     try w.flush();
@@ -65,7 +66,7 @@ pub fn main(init: std.process.Init) !void {
     if (args.len < 2) {
         try printUsage(stdout);
     } else {
-        const mode: enum { run, build, tokens, ast, c } = if (std.mem.eql(u8, args[1], "run"))
+        const mode: enum { compile, run, build, tokens, ast, c } = if (std.mem.eql(u8, args[1], "run"))
             .run
         else if (std.mem.eql(u8, args[1], "build"))
             .build
@@ -76,9 +77,9 @@ pub fn main(init: std.process.Init) !void {
         else if (std.mem.eql(u8, args[1], "c"))
             .c
         else
-            .run;
+            .compile;
 
-        const target_path = if (mode == .run and !std.mem.eql(u8, args[1], "run"))
+        const target_path = if (mode == .compile)
             args[1]
         else if (args.len >= 3)
             args[2]
@@ -86,6 +87,15 @@ pub fn main(init: std.process.Init) !void {
             try printUsage(stderr);
             return error.MissingFileArgument;
         };
+
+        var out_path_opt: ?[]const u8 = null;
+        var arg_i: usize = if (mode == .compile) 2 else 3;
+        while (arg_i < args.len) : (arg_i += 1) {
+            if (std.mem.eql(u8, args[arg_i], "-o") and arg_i + 1 < args.len) {
+                arg_i += 1;
+                out_path_opt = args[arg_i];
+            }
+        }
 
         if (mode == .c) {
             const c_src = try std.Io.Dir.cwd().readFileAlloc(init.io, target_path, alloc, .unlimited);
@@ -101,6 +111,16 @@ pub fn main(init: std.process.Init) !void {
 
             switch (mode) {
                 .c => unreachable,
+                .compile, .build => {
+                    const out_path = out_path_opt orelse mod.name;
+                    const elf = try codegen_x64.compileModuleToElf64(alloc, mod, stdout, stderr);
+                    var out_file = try std.Io.Dir.cwd().createFile(init.io, out_path, .{});
+                    defer out_file.close(init.io);
+                    try out_file.writeStreamingAll(init.io, elf);
+                    try out_file.setPermissions(init.io, .executable_file);
+                    try stdout.print("Compiled {s} ({d} bytes)\n", .{ out_path, elf.len });
+                    try stdout.flush();
+                },
                 .tokens => {
                     const source = mod.source orelse {
                         try stderr.writeAll("No source file (module.hd) in directory module\n");
@@ -121,10 +141,6 @@ pub fn main(init: std.process.Init) !void {
                 .ast => {
                     try mod.dumpAst(stdout, 0);
                     try stdout.flush();
-                },
-                .build => {
-                    var ev = eval.Evaluator.init(alloc, stdout, stderr);
-                    try mod.runBuilds(&ev);
                 },
                 .run => {
                     var ev = eval.Evaluator.init(alloc, stdout, stderr);
@@ -154,6 +170,7 @@ test {
     _ = eval;
     _ = module;
     _ = c_compiler;
+    _ = codegen_x64;
 }
 
 test "writeElapsed formats sub-minute, minute, hour, and day durations" {
