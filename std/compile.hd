@@ -1,0 +1,21 @@
+// Compile-time multi-backend compilation facilities for Hashed.
+
+proc to_spirv(target: any, stage: string) -> struct {
+    return compile_spirv(target, stage);
+}
+
+proc to_compute(target: any) -> struct {
+    return compile_spirv(target, "compute");
+}
+
+proc to_vertex(target: any) -> struct {
+    return compile_spirv(target, "vertex");
+}
+
+proc to_fragment(target: any) -> struct {
+    return compile_spirv(target, "fragment");
+}
+
+proc to_x64(target: string) -> struct {
+    return compile_x64(target);
+}
