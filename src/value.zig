@@ -8,6 +8,7 @@ pub const Builtin = enum {
     type_of,
     log,
     assert,
+    panic,
     syscall,
 };
 
@@ -31,7 +32,10 @@ pub const Value = union(enum) {
     bool: bool,
     string: []const u8,
     tuple: []const Value,
+    slice: []const Value,
     struct_val: []const StructField,
+    ref: *const Value,
+    multi_ptr: []const Value,
     builtin: Builtin,
     proc: ProcValue,
 
@@ -43,7 +47,10 @@ pub const Value = union(enum) {
             .bool => "bool",
             .string => "string",
             .tuple => "tuple",
+            .slice => "slice",
             .struct_val => "struct",
+            .ref => "ref",
+            .multi_ptr => "multi_ptr",
             .builtin => "builtin",
             .proc => "proc",
         };
@@ -56,13 +63,17 @@ pub const Value = union(enum) {
             .float => |v| try w.print("{d}", .{v}),
             .bool => |v| try w.writeAll(if (v) "true" else "false"),
             .string => |s| try w.writeAll(s),
-            .tuple => |items| {
+            .tuple, .slice, .multi_ptr => |items| {
                 try w.writeByte('(');
                 for (items, 0..) |item, i| {
                     if (i > 0) try w.writeAll(", ");
                     try item.format(w);
                 }
                 try w.writeByte(')');
+            },
+            .ref => |ptr| {
+                try w.writeByte('&');
+                try ptr.format(w);
             },
             .struct_val => |fields| {
                 try w.writeByte('(');
@@ -86,13 +97,18 @@ pub const Value = union(enum) {
             .float => |v| v == b.float,
             .bool => |v| v == b.bool,
             .string => |s| std.mem.eql(u8, s, b.string),
-            .tuple => |items| blk: {
-                if (items.len != b.tuple.len) break :blk false;
-                for (items, b.tuple) |x, y| {
+            .tuple, .slice, .multi_ptr => |items| blk: {
+                const other_items = switch (b) {
+                    .tuple, .slice, .multi_ptr => |oi| oi,
+                    else => break :blk false,
+                };
+                if (items.len != other_items.len) break :blk false;
+                for (items, other_items) |x, y| {
                     if (!x.eql(y)) break :blk false;
                 }
                 break :blk true;
             },
+            .ref => |ptr| ptr.eql(b.ref.*),
             .struct_val => |fields| blk: {
                 if (fields.len != b.struct_val.len) break :blk false;
                 for (fields, b.struct_val) |x, y| {

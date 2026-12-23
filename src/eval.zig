@@ -124,6 +124,7 @@ pub const Evaluator = struct {
         try env.define("type_of", .{ .builtin = .type_of }, true, true);
         try env.define("log", .{ .builtin = .log }, true, true);
         try env.define("assert", .{ .builtin = .assert }, true, true);
+        try env.define("panic", .{ .builtin = .panic }, true, true);
         try env.define("syscall", .{ .builtin = .syscall }, true, true);
     }
 
@@ -290,6 +291,16 @@ pub const Evaluator = struct {
                     var ae = Env.init(self.allocator, ct_env);
                     try self.runComptimePass(arg.value, &ae);
                 }
+            },
+            .ref_expr => |inner| {
+                var child = Env.init(self.allocator, ct_env);
+                try self.runComptimePass(inner, &child);
+            },
+            .index_expr => |ix| {
+                var t = Env.init(self.allocator, ct_env);
+                try self.runComptimePass(ix.target, &t);
+                var k = Env.init(self.allocator, ct_env);
+                try self.runComptimePass(ix.key, &k);
             },
             .field_access => |fa| {
                 var child = Env.init(self.allocator, ct_env);
@@ -562,9 +573,33 @@ pub const Evaluator = struct {
                 }
                 return error.MissingField;
             },
+            .ref_expr => |inner| {
+                const res = try self.evalExpr(inner, env);
+                if (res.flow != .none) return res;
+                const ptr = try self.allocator.create(Value);
+                ptr.* = res.val;
+                return .{ .val = .{ .ref = ptr } };
+            },
+            .index_expr => |ix| {
+                const t = try self.evalExpr(ix.target, env);
+                if (t.flow != .none) return t;
+                const k = try self.evalExpr(ix.key, env);
+                if (k.flow != .none) return k;
+                return .{ .val = try self.evalIndex(t.val, k.val) };
+            },
             .call => |c| {
                 const callee_res = try self.evalExpr(c.callee, env);
                 if (callee_res.flow != .none) return callee_res;
+
+                // Disambiguate `a[key]` indexing vs `proc[arg]` propagating call:
+                // When brackets hold a single positional arg and `callee` is NOT callable, treat as indexing with bounds check!
+                if (c.propagate and c.args.len == 1 and c.args[0].name == null and
+                    callee_res.val != .proc and callee_res.val != .builtin)
+                {
+                    const key_res = try self.evalExpr(c.args[0].value, env);
+                    if (key_res.flow != .none) return key_res;
+                    return .{ .val = try self.evalIndex(callee_res.val, key_res.val) };
+                }
 
                 const call_res = switch (callee_res.val) {
                     .builtin => |builtin| blk: {
@@ -664,6 +699,7 @@ pub const Evaluator = struct {
             .print, .println, .len, .type_of => &.{"value"},
             .log => &.{"message"},
             .assert => &.{ "cond", "message" },
+            .panic => &.{"message"},
             .syscall => &.{ "num", "a1", "a2", "a3", "a4", "a5", "a6" },
         };
 
@@ -759,6 +795,10 @@ pub const Evaluator = struct {
                 }
                 return .{ .val = .unit };
             },
+            .panic => {
+                const msg: Value = if (args.len >= 1) args[0] else .{ .string = "panic" };
+                try self.panicWith(msg);
+            },
             .syscall => {
                 if (args.len < 1 or args.len > 7) return error.InvalidArgument;
                 if (builtin_info.os.tag != .linux or builtin_info.cpu.arch != .x86_64) {
@@ -785,6 +825,41 @@ pub const Evaluator = struct {
                 );
                 return .{ .val = .{ .int = @as(i128, ret) } };
             },
+        }
+    }
+
+    fn evalIndex(self: *Evaluator, target: Value, key: Value) EvalError!Value {
+        switch (target) {
+            .tuple, .slice, .multi_ptr => |items| {
+                if (key != .int) return error.TypeError;
+                if (key.int < 0 or key.int >= @as(i128, @intCast(items.len))) {
+                    try self.panicWith(.{ .string = "index out of bounds" });
+                }
+                return items[@intCast(key.int)];
+            },
+            .string => |s| {
+                if (key != .int) return error.TypeError;
+                if (key.int < 0 or key.int >= @as(i128, @intCast(s.len))) {
+                    try self.panicWith(.{ .string = "index out of bounds" });
+                }
+                return .{ .int = @as(i128, s[@intCast(key.int)]) };
+            },
+            .struct_val => |fields| {
+                if (key == .string) {
+                    for (fields) |f| {
+                        if (std.mem.eql(u8, f.name, key.string)) return f.value;
+                    }
+                    try self.panicWith(.{ .string = "missing struct field" });
+                }
+                if (key == .int) {
+                    if (key.int < 0 or key.int >= @as(i128, @intCast(fields.len))) {
+                        try self.panicWith(.{ .string = "index out of bounds" });
+                    }
+                    return fields[@intCast(key.int)].value;
+                }
+                return error.TypeError;
+            },
+            else => return error.TypeError,
         }
     }
 
@@ -1085,5 +1160,69 @@ test "eval abc() panics on failure and direct linux amd64 syscall" {
         var ev = Evaluator.init(alloc, &out_aw.writer, &err_aw.writer);
         const pid = try ev.runProgram(prog);
         try std.testing.expect(pid.int > 0);
+    }
+}
+
+test "eval indexing bounds checks, &ref, and panic" {
+    const lexer = @import("lexer.zig");
+    const parser_mod = @import("parser.zig");
+
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    // Valid indexing & &ref
+    {
+        const src =
+            \\const arr: int[] = (10, 20, 30);
+            \\const s = (name = "Hashed", ver = 1);
+            \\const r = &arr[1];
+            \\(arr[2], s["ver"], r)
+        ;
+        const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
+        var p = parser_mod.Parser.init(alloc, src, tokens);
+        const prog = try p.parseProgram();
+        var out_aw: std.Io.Writer.Allocating = .init(alloc);
+        defer out_aw.deinit();
+        var err_aw: std.Io.Writer.Allocating = .init(alloc);
+        defer err_aw.deinit();
+        var ev = Evaluator.init(alloc, &out_aw.writer, &err_aw.writer);
+        const res = try ev.runProgram(prog);
+        try std.testing.expectEqual(@as(i128, 30), res.tuple[0].int);
+        try std.testing.expectEqual(@as(i128, 1), res.tuple[1].int);
+        try std.testing.expectEqual(@as(i128, 20), res.tuple[2].ref.int);
+    }
+
+    // Out-of-bounds panic
+    {
+        const src =
+            \\const arr: int[] = (10, 20);
+            \\arr[5]
+        ;
+        const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
+        var p = parser_mod.Parser.init(alloc, src, tokens);
+        const prog = try p.parseProgram();
+        var out_aw: std.Io.Writer.Allocating = .init(alloc);
+        defer out_aw.deinit();
+        var err_aw: std.Io.Writer.Allocating = .init(alloc);
+        defer err_aw.deinit();
+        var ev = Evaluator.init(alloc, &out_aw.writer, &err_aw.writer);
+        try std.testing.expectError(error.Panic, ev.runProgram(prog));
+        try std.testing.expectEqualStrings("panic: index out of bounds\n", err_aw.written());
+    }
+
+    // Explicit panic msg sugar
+    {
+        const src = "panic \"custom boom\"";
+        const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
+        var p = parser_mod.Parser.init(alloc, src, tokens);
+        const prog = try p.parseProgram();
+        var out_aw: std.Io.Writer.Allocating = .init(alloc);
+        defer out_aw.deinit();
+        var err_aw: std.Io.Writer.Allocating = .init(alloc);
+        defer err_aw.deinit();
+        var ev = Evaluator.init(alloc, &out_aw.writer, &err_aw.writer);
+        try std.testing.expectError(error.Panic, ev.runProgram(prog));
+        try std.testing.expectEqualStrings("panic: custom boom\n", err_aw.written());
     }
 }
