@@ -51,6 +51,17 @@ const BlockCtx = struct {
     end_label: usize,
 };
 
+const LineEntry = struct {
+    pc_off: usize,
+    line: u32,
+};
+
+const SymEntry = struct {
+    name: []const u8,
+    start_off: usize,
+    end_off: usize,
+};
+
 pub const CodegenError = error{
     UnsupportedExpr,
     UndefinedVariable,
@@ -80,6 +91,10 @@ pub const Emitter = struct {
     in_proc: bool = false,
     proc_epilogue_label: ?usize = null,
     proc_return_fields: []const []const u8 = &.{},
+    line_entries: std.ArrayListUnmanaged(LineEntry) = .empty,
+    symbols: std.ArrayListUnmanaged(SymEntry) = .empty,
+    source_name: []const u8 = "main.hd",
+    next_debug_line: u32 = 1,
 
     pub fn init(
         allocator: std.mem.Allocator,
@@ -353,12 +368,23 @@ pub const Emitter = struct {
         try self.emitRel32Patch(lbl);
     }
 
+    fn recordLine(self: *Emitter, line: u32) !void {
+        try self.line_entries.append(self.allocator, .{
+            .pc_off = self.code.items.len,
+            .line = line,
+        });
+    }
+
     fn emitProcBody(self: *Emitter, pd: ProcDef) !void {
         const skip_lbl = try self.newLabel();
         try self.emit(0xE9); // jmp skip_lbl (don't fall into proc body)
         try self.emitRel32Patch(skip_lbl);
 
+        const proc_start_off = self.code.items.len;
         self.bindLabel(pd.label);
+        if (pd.name.len > 0) {
+            try self.recordLine(self.next_debug_line);
+        }
         // Save caller state
         const saved_locals = self.locals;
         const saved_next_slot = self.next_slot;
@@ -406,6 +432,14 @@ pub const Emitter = struct {
         self.bindLabel(epilogue_lbl);
         // Epilogue: mov rsp, rbp; pop rbp; ret
         try self.emitBytes(&.{ 0x48, 0x89, 0xEC, 0x5D, 0xC3 });
+        const proc_end_off = self.code.items.len;
+        if (pd.name.len > 0) {
+            try self.symbols.append(self.allocator, .{
+                .name = pd.name,
+                .start_off = proc_start_off,
+                .end_off = proc_end_off,
+            });
+        }
 
         // Restore caller state
         self.locals = saved_locals;
@@ -1047,9 +1081,13 @@ pub const Emitter = struct {
     }
 
     pub fn finalizeElf64(self: *Emitter) ![]u8 {
-        const rodata_offset: u64 = CODE_OFFSET + self.code.items.len;
+        const text_offset: u64 = CODE_OFFSET;
+        const text_size: u64 = self.code.items.len;
+        const text_vaddr: u64 = LOAD_ADDR + text_offset;
+        const rodata_offset: u64 = text_offset + text_size;
+        const rodata_size: u64 = self.rodata.items.len;
         const rodata_vaddr: u64 = LOAD_ADDR + rodata_offset;
-        const total_size: u64 = rodata_offset + self.rodata.items.len;
+        const load_size: u64 = rodata_offset + rodata_size;
 
         // Patch relative jumps
         for (self.rel32_patches.items) |p| {
@@ -1064,7 +1102,168 @@ pub const Emitter = struct {
             std.mem.writeInt(u64, self.code.items[p.offset..][0..8], addr, .little);
         }
 
-        var elf = try self.allocator.alloc(u8, @intCast(total_size));
+        // Ensure _start symbol is present
+        var all_syms: std.ArrayListUnmanaged(SymEntry) = .empty;
+        try all_syms.append(self.allocator, .{
+            .name = "_start",
+            .start_off = 0,
+            .end_off = @intCast(text_size),
+        });
+        try all_syms.appendSlice(self.allocator, self.symbols.items);
+
+        // ---- Build .debug_str ----
+        var debug_str: std.ArrayListUnmanaged(u8) = .empty;
+        const producer_off = debug_str.items.len;
+        try debug_str.appendSlice(self.allocator, "hashed 0.1\x00");
+        const src_name_off = debug_str.items.len;
+        try debug_str.appendSlice(self.allocator, self.source_name);
+        try debug_str.append(self.allocator, 0);
+        var sym_str_offs = try self.allocator.alloc(usize, all_syms.items.len);
+        for (all_syms.items, 0..) |s, i| {
+            sym_str_offs[i] = debug_str.items.len;
+            try debug_str.appendSlice(self.allocator, s.name);
+            try debug_str.append(self.allocator, 0);
+        }
+
+        // ---- Build .debug_abbrev (DWARF v4) ----
+        var debug_abbrev: std.ArrayListUnmanaged(u8) = .empty;
+        // Abbrev 1: DW_TAG_compile_unit (0x11), DW_CHILDREN_yes (1)
+        try debug_abbrev.appendSlice(self.allocator, &.{
+            0x01, 0x11, 0x01,
+            0x25, 0x0E, // DW_AT_producer, DW_FORM_strp
+            0x13, 0x05, // DW_AT_language, DW_FORM_data2
+            0x03, 0x0E, // DW_AT_name, DW_FORM_strp
+            0x11, 0x01, // DW_AT_low_pc, DW_FORM_addr
+            0x12, 0x07, // DW_AT_high_pc, DW_FORM_data8
+            0x10, 0x17, // DW_AT_stmt_list, DW_FORM_sec_offset
+            0x00, 0x00,
+        });
+        // Abbrev 2: DW_TAG_subprogram (0x2E), DW_CHILDREN_no (0)
+        try debug_abbrev.appendSlice(self.allocator, &.{
+            0x02, 0x2E, 0x00,
+            0x03, 0x0E, // DW_AT_name, DW_FORM_strp
+            0x11, 0x01, // DW_AT_low_pc, DW_FORM_addr
+            0x12, 0x07, // DW_AT_high_pc, DW_FORM_data8
+            0x00, 0x00,
+        });
+        try debug_abbrev.append(self.allocator, 0x00); // end of abbrev table
+
+        // ---- Build .debug_info (DWARF v4) ----
+        var debug_info: std.ArrayListUnmanaged(u8) = .empty;
+        try appendU32(&debug_info, self.allocator, 0); // unit_length placeholder
+        try appendU16(&debug_info, self.allocator, 4); // DWARF version 4
+        try appendU32(&debug_info, self.allocator, 0); // debug_abbrev_offset
+        try debug_info.append(self.allocator, 8); // address_size = 8
+
+        // CU DIE (abbrev 1)
+        try debug_info.append(self.allocator, 0x01);
+        try appendU32(&debug_info, self.allocator, @intCast(producer_off));
+        try appendU16(&debug_info, self.allocator, 0x8001); // DW_LANG_lo_user + 1 (Hashed)
+        try appendU32(&debug_info, self.allocator, @intCast(src_name_off));
+        try appendU64(&debug_info, self.allocator, text_vaddr); // low_pc
+        try appendU64(&debug_info, self.allocator, text_size); // high_pc (length)
+        try appendU32(&debug_info, self.allocator, 0); // stmt_list offset
+
+        // Subprogram DIEs (abbrev 2)
+        for (all_syms.items, 0..) |s, i| {
+            try debug_info.append(self.allocator, 0x02);
+            try appendU32(&debug_info, self.allocator, @intCast(sym_str_offs[i]));
+            try appendU64(&debug_info, self.allocator, text_vaddr + s.start_off);
+            const len = if (s.end_off >= s.start_off) s.end_off - s.start_off else 0;
+            try appendU64(&debug_info, self.allocator, len);
+        }
+        try debug_info.append(self.allocator, 0x00); // end children of CU
+        std.mem.writeInt(u32, debug_info.items[0..4], @intCast(debug_info.items.len - 4), .little);
+
+        // ---- Build .debug_line (DWARF v4) ----
+        var debug_line: std.ArrayListUnmanaged(u8) = .empty;
+        try appendU32(&debug_line, self.allocator, 0); // unit_length placeholder
+        try appendU16(&debug_line, self.allocator, 4); // version 4
+        const hdr_len_pos = debug_line.items.len;
+        try appendU32(&debug_line, self.allocator, 0); // header_length placeholder
+        const hdr_start = debug_line.items.len;
+        try debug_line.appendSlice(self.allocator, &.{
+            1, // minimum_instruction_length
+            1, // maximum_operations_per_instruction
+            1, // default_is_stmt
+            @bitCast(@as(i8, -5)), // line_base
+            14, // line_range
+            13, // opcode_base
+            0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1, // standard_opcode_lengths[1..12]
+        });
+        try debug_line.append(self.allocator, 0); // end include_directories
+        // file_names: name\0 dir_idx=0 mtime=0 length=0
+        try debug_line.appendSlice(self.allocator, self.source_name);
+        try debug_line.appendSlice(self.allocator, &.{ 0, 0, 0, 0 });
+        try debug_line.append(self.allocator, 0); // end file_names
+        std.mem.writeInt(u32, debug_line.items[hdr_len_pos..][0..4], @intCast(debug_line.items.len - hdr_start), .little);
+
+        // Line program: set address to start of .text
+        try debug_line.appendSlice(self.allocator, &.{ 0x00, 0x09, 0x02 }); // extended opcode DW_LNE_set_address
+        try appendU64(&debug_line, self.allocator, text_vaddr);
+        var cur_pc: usize = 0;
+        var cur_line: i64 = 1;
+        if (self.line_entries.items.len == 0) {
+            try debug_line.append(self.allocator, 0x01); // DW_LNS_copy
+        } else {
+            for (self.line_entries.items) |le| {
+                if (le.pc_off > cur_pc) {
+                    try debug_line.append(self.allocator, 0x02); // DW_LNS_advance_pc
+                    try appendULEB128(&debug_line, self.allocator, le.pc_off - cur_pc);
+                    cur_pc = le.pc_off;
+                }
+                const line_delta: i64 = @as(i64, le.line) - cur_line;
+                if (line_delta != 0) {
+                    try debug_line.append(self.allocator, 0x03); // DW_LNS_advance_line
+                    try appendSLEB128(&debug_line, self.allocator, line_delta);
+                    cur_line = le.line;
+                }
+                try debug_line.append(self.allocator, 0x01); // DW_LNS_copy
+            }
+        }
+        if (text_size > cur_pc) {
+            try debug_line.append(self.allocator, 0x02); // DW_LNS_advance_pc
+            try appendULEB128(&debug_line, self.allocator, @intCast(text_size - cur_pc));
+        }
+        try debug_line.appendSlice(self.allocator, &.{ 0x00, 0x01, 0x01 }); // DW_LNE_end_sequence
+        std.mem.writeInt(u32, debug_line.items[0..4], @intCast(debug_line.items.len - 4), .little);
+
+        // ---- Build .strtab & .symtab ----
+        var strtab: std.ArrayListUnmanaged(u8) = .empty;
+        try strtab.append(self.allocator, 0);
+        var symtab: std.ArrayListUnmanaged(u8) = .empty;
+        // Null symbol entry (24 bytes)
+        try symtab.appendNTimes(self.allocator, 0, 24);
+        for (all_syms.items) |s| {
+            const name_off: u32 = @intCast(strtab.items.len);
+            try strtab.appendSlice(self.allocator, s.name);
+            try strtab.append(self.allocator, 0);
+            try appendU32(&symtab, self.allocator, name_off); // st_name
+            try symtab.append(self.allocator, 0x12); // STB_GLOBAL | STT_FUNC
+            try symtab.append(self.allocator, 0); // st_other
+            try appendU16(&symtab, self.allocator, 1); // st_shndx = .text
+            try appendU64(&symtab, self.allocator, text_vaddr + s.start_off); // st_value
+            const len = if (s.end_off >= s.start_off) s.end_off - s.start_off else 0;
+            try appendU64(&symtab, self.allocator, len); // st_size
+        }
+
+        // ---- Build .shstrtab ----
+        const shstrtab_data = "\x00.text\x00.rodata\x00.debug_abbrev\x00.debug_info\x00.debug_line\x00.debug_str\x00.symtab\x00.strtab\x00.shstrtab\x00";
+        const sh_names = [_]u32{ 0, 1, 7, 15, 29, 41, 53, 64, 72, 80 };
+
+        // Layout non-load sections after load_size
+        const off_abbrev = load_size;
+        const off_info = off_abbrev + debug_abbrev.items.len;
+        const off_line = off_info + debug_info.items.len;
+        const off_dstr = off_line + debug_line.items.len;
+        const off_symtab = off_dstr + debug_str.items.len;
+        const off_strtab = off_symtab + symtab.items.len;
+        const off_shstrtab = off_strtab + strtab.items.len;
+        const off_shdrs = std.mem.alignForward(u64, off_shstrtab + shstrtab_data.len, 8);
+        const num_shdrs: u16 = 10;
+        const total_file_size: u64 = off_shdrs + @as(u64, num_shdrs) * 64;
+
+        var elf = try self.allocator.alloc(u8, @intCast(total_file_size));
         @memset(elf, 0);
 
         // ELF64 header
@@ -1076,29 +1275,125 @@ pub const Emitter = struct {
         std.mem.writeInt(u16, elf[16..18], 2, .little); // ET_EXEC
         std.mem.writeInt(u16, elf[18..20], 0x3E, .little); // EM_X86_64
         std.mem.writeInt(u32, elf[20..24], 1, .little); // EV_CURRENT
-        std.mem.writeInt(u64, elf[24..32], LOAD_ADDR + CODE_OFFSET, .little); // e_entry
+        std.mem.writeInt(u64, elf[24..32], text_vaddr, .little); // e_entry
         std.mem.writeInt(u64, elf[32..40], ELF_HEADER_SIZE, .little); // e_phoff
+        std.mem.writeInt(u64, elf[40..48], off_shdrs, .little); // e_shoff
         std.mem.writeInt(u16, elf[52..54], ELF_HEADER_SIZE, .little); // e_ehsize
         std.mem.writeInt(u16, elf[54..56], PHDR_SIZE, .little); // e_phentsize
         std.mem.writeInt(u16, elf[56..58], 1, .little); // e_phnum
+        std.mem.writeInt(u16, elf[58..60], 64, .little); // e_shentsize
+        std.mem.writeInt(u16, elf[60..62], num_shdrs, .little); // e_shnum
+        std.mem.writeInt(u16, elf[62..64], 9, .little); // e_shstrndx = .shstrtab
 
-        // Program header (PT_LOAD, PF_R | PF_X)
+        // Program header (PT_LOAD, PF_R | PF_X) — only covers code + rodata
         const ph = elf[ELF_HEADER_SIZE..][0..PHDR_SIZE];
         std.mem.writeInt(u32, ph[0..4], 1, .little); // PT_LOAD
         std.mem.writeInt(u32, ph[4..8], 5, .little); // PF_R | PF_X
         std.mem.writeInt(u64, ph[8..16], 0, .little); // p_offset
         std.mem.writeInt(u64, ph[16..24], LOAD_ADDR, .little); // p_vaddr
         std.mem.writeInt(u64, ph[24..32], LOAD_ADDR, .little); // p_paddr
-        std.mem.writeInt(u64, ph[32..40], total_size, .little); // p_filesz
-        std.mem.writeInt(u64, ph[40..48], total_size, .little); // p_memsz
+        std.mem.writeInt(u64, ph[32..40], load_size, .little); // p_filesz
+        std.mem.writeInt(u64, ph[40..48], load_size, .little); // p_memsz
         std.mem.writeInt(u64, ph[48..56], 0x1000, .little); // p_align
 
-        @memcpy(elf[@intCast(CODE_OFFSET)..][0..self.code.items.len], self.code.items);
+        // Copy section payloads
+        @memcpy(elf[@intCast(text_offset)..][0..self.code.items.len], self.code.items);
         @memcpy(elf[@intCast(rodata_offset)..][0..self.rodata.items.len], self.rodata.items);
+        @memcpy(elf[@intCast(off_abbrev)..][0..debug_abbrev.items.len], debug_abbrev.items);
+        @memcpy(elf[@intCast(off_info)..][0..debug_info.items.len], debug_info.items);
+        @memcpy(elf[@intCast(off_line)..][0..debug_line.items.len], debug_line.items);
+        @memcpy(elf[@intCast(off_dstr)..][0..debug_str.items.len], debug_str.items);
+        @memcpy(elf[@intCast(off_symtab)..][0..symtab.items.len], symtab.items);
+        @memcpy(elf[@intCast(off_strtab)..][0..strtab.items.len], strtab.items);
+        @memcpy(elf[@intCast(off_shstrtab)..][0..shstrtab_data.len], shstrtab_data);
+
+        // Write section headers
+        writeShdr(elf, off_shdrs, 1, sh_names[1], 1, 6, text_vaddr, text_offset, text_size, 0, 0, 16, 0); // .text
+        writeShdr(elf, off_shdrs, 2, sh_names[2], 1, 2, rodata_vaddr, rodata_offset, rodata_size, 0, 0, 1, 0); // .rodata
+        writeShdr(elf, off_shdrs, 3, sh_names[3], 1, 0, 0, off_abbrev, debug_abbrev.items.len, 0, 0, 1, 0); // .debug_abbrev
+        writeShdr(elf, off_shdrs, 4, sh_names[4], 1, 0, 0, off_info, debug_info.items.len, 0, 0, 1, 0); // .debug_info
+        writeShdr(elf, off_shdrs, 5, sh_names[5], 1, 0, 0, off_line, debug_line.items.len, 0, 0, 1, 0); // .debug_line
+        writeShdr(elf, off_shdrs, 6, sh_names[6], 1, 0x30, 0, off_dstr, debug_str.items.len, 0, 0, 1, 1); // .debug_str
+        writeShdr(elf, off_shdrs, 7, sh_names[7], 2, 0, 0, off_symtab, symtab.items.len, 8, 1, 8, 24); // .symtab
+        writeShdr(elf, off_shdrs, 8, sh_names[8], 3, 0, 0, off_strtab, strtab.items.len, 0, 0, 1, 0); // .strtab
+        writeShdr(elf, off_shdrs, 9, sh_names[9], 3, 0, 0, off_shstrtab, shstrtab_data.len, 0, 0, 1, 0); // .shstrtab
 
         return elf;
     }
 };
+
+fn writeShdr(
+    elf: []u8,
+    shdrs_off: u64,
+    index: usize,
+    name: u32,
+    sh_type: u32,
+    flags: u64,
+    addr: u64,
+    offset: u64,
+    size: u64,
+    link: u32,
+    info: u32,
+    addralign: u64,
+    entsize: u64,
+) void {
+    const off: usize = @intCast(shdrs_off + index * 64);
+    const sh = elf[off..][0..64];
+    std.mem.writeInt(u32, sh[0..4], name, .little);
+    std.mem.writeInt(u32, sh[4..8], sh_type, .little);
+    std.mem.writeInt(u64, sh[8..16], flags, .little);
+    std.mem.writeInt(u64, sh[16..24], addr, .little);
+    std.mem.writeInt(u64, sh[24..32], offset, .little);
+    std.mem.writeInt(u64, sh[32..40], size, .little);
+    std.mem.writeInt(u32, sh[40..44], link, .little);
+    std.mem.writeInt(u32, sh[44..48], info, .little);
+    std.mem.writeInt(u64, sh[48..56], addralign, .little);
+    std.mem.writeInt(u64, sh[56..64], entsize, .little);
+}
+
+fn appendU16(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, v: u16) !void {
+    var buf: [2]u8 = undefined;
+    std.mem.writeInt(u16, &buf, v, .little);
+    try list.appendSlice(allocator, &buf);
+}
+
+fn appendU32(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, v: u32) !void {
+    var buf: [4]u8 = undefined;
+    std.mem.writeInt(u32, &buf, v, .little);
+    try list.appendSlice(allocator, &buf);
+}
+
+fn appendU64(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, v: u64) !void {
+    var buf: [8]u8 = undefined;
+    std.mem.writeInt(u64, &buf, v, .little);
+    try list.appendSlice(allocator, &buf);
+}
+
+fn appendULEB128(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, value_in: usize) !void {
+    var v = value_in;
+    while (true) {
+        var byte: u8 = @intCast(v & 0x7F);
+        v >>= 7;
+        if (v != 0) byte |= 0x80;
+        try list.append(allocator, byte);
+        if (v == 0) break;
+    }
+}
+
+fn appendSLEB128(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, value_in: i64) !void {
+    var v = value_in;
+    while (true) {
+        var byte: u8 = @intCast(@as(u64, @bitCast(v)) & 0x7F);
+        v >>= 7;
+        const sign_bit = (byte & 0x40) != 0;
+        if ((v == 0 and !sign_bit) or (v == -1 and sign_bit)) {
+            try list.append(allocator, byte);
+            break;
+        }
+        byte |= 0x80;
+        try list.append(allocator, byte);
+    }
+}
 
 pub fn compileModuleToElf64(
     allocator: std.mem.Allocator,
@@ -1120,6 +1415,7 @@ pub fn compileModuleToElf64(
 
     // 2. Emit x86_64 code
     var emitter = Emitter.init(allocator, &ev.comptime_values);
+    emitter.source_name = mod.path;
     // Function prologue: push rbp; mov rbp, rsp; sub rsp, 1024
     try emitter.emitBytes(&.{ 0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC });
     try emitter.emitU32(1024);
@@ -1128,7 +1424,9 @@ pub fn compileModuleToElf64(
     try emitter.emitPrintIntHelper();
 
     if (mod.program) |prog| {
-        for (prog.exprs) |expr| {
+        for (prog.exprs, 0..) |expr, i| {
+            emitter.next_debug_line = @intCast(i + 1);
+            try emitter.recordLine(@intCast(i + 1));
             try emitter.emitExpr(expr);
         }
     }
@@ -1172,4 +1470,10 @@ test "compile Hello World to valid Linux x86_64 ELF64 binary" {
     try std.testing.expectEqualStrings("\x7FELF", elf[0..4]);
     try std.testing.expectEqual(@as(u8, 2), elf[4]); // 64-bit
     try std.testing.expectEqual(@as(u16, 0x3E), std.mem.readInt(u16, elf[18..20], .little)); // x86_64
+    // Verify ELF64 section headers (including DWARF v4 .debug_* and .symtab)
+    try std.testing.expectEqual(@as(u16, 10), std.mem.readInt(u16, elf[60..62], .little));
+    try std.testing.expect(std.mem.indexOf(u8, elf, ".debug_info") != null);
+    try std.testing.expect(std.mem.indexOf(u8, elf, ".debug_line") != null);
+    try std.testing.expect(std.mem.indexOf(u8, elf, ".debug_abbrev") != null);
+    try std.testing.expect(std.mem.indexOf(u8, elf, ".symtab") != null);
 }
