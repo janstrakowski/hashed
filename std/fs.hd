@@ -1,0 +1,84 @@
+// Filesystem facilities for Hashed (Linux amd64).
+
+const O_RDONLY = 0;
+const O_WRONLY = 1;
+const O_RDWR = 2;
+const O_CREAT = 64;
+const O_TRUNC = 512;
+const O_APPEND = 1024;
+
+const SYS_READ = 0;
+const SYS_WRITE = 1;
+const SYS_OPEN = 2;
+const SYS_CLOSE = 3;
+const SYS_STAT = 4;
+const SYS_FSTAT = 5;
+const SYS_LSTAT = 6;
+const SYS_ACCESS = 21;
+const SYS_GETCWD = 79;
+const SYS_CHDIR = 80;
+const SYS_RENAME = 82;
+const SYS_MKDIR = 83;
+const SYS_RMDIR = 84;
+const SYS_UNLINK = 87;
+const SYS_CHMOD = 90;
+
+proc open(path: string, flags: int, mode: int) -> int {
+    return syscall(SYS_OPEN, path, flags, mode);
+}
+
+proc close(fd: int) -> int {
+    return syscall(SYS_CLOSE, fd);
+}
+
+proc read(fd: int, buf: string, count: int) -> int {
+    return syscall(SYS_READ, fd, buf, count);
+}
+
+proc write(fd: int, buf: string, count: int) -> int {
+    return syscall(SYS_WRITE, fd, buf, count);
+}
+
+proc stat(path: string, buf: int) -> int {
+    return syscall(SYS_STAT, path, buf);
+}
+
+proc fstat(fd: int, buf: int) -> int {
+    return syscall(SYS_FSTAT, fd, buf);
+}
+
+proc lstat(path: string, buf: int) -> int {
+    return syscall(SYS_LSTAT, path, buf);
+}
+
+proc access(path: string, mode: int) -> int {
+    return syscall(SYS_ACCESS, path, mode);
+}
+
+proc getcwd(buf: int, size: int) -> int {
+    return syscall(SYS_GETCWD, buf, size);
+}
+
+proc chdir(path: string) -> int {
+    return syscall(SYS_CHDIR, path);
+}
+
+proc rename(old_path: string, new_path: string) -> int {
+    return syscall(SYS_RENAME, old_path, new_path);
+}
+
+proc mkdir(path: string, mode: int) -> int {
+    return syscall(SYS_MKDIR, path, mode);
+}
+
+proc rmdir(path: string) -> int {
+    return syscall(SYS_RMDIR, path);
+}
+
+proc unlink(path: string) -> int {
+    return syscall(SYS_UNLINK, path);
+}
+
+proc chmod(path: string, mode: int) -> int {
+    return syscall(SYS_CHMOD, path, mode);
+}

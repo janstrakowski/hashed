@@ -1,0 +1,46 @@
+// Higher-order type procedures and collection helpers for Hashed.
+
+// Type procedure producing a List type descriptor for element type T.
+proc List(T: string) -> string {
+    return "List(${T})";
+}
+
+// Type procedure producing a Map type descriptor for key K and value V.
+proc Map(K: string, V: string) -> string {
+    return "Map(${K}, ${V})";
+}
+
+// Type procedure producing a Set type descriptor for element type T.
+proc Set(T: string) -> string {
+    return "Set(${T})";
+}
+
+// Type procedure producing an Option type descriptor for value type T.
+proc Option(T: string) -> string {
+    return "Option(${T})";
+}
+
+// Type procedure producing a Pair type descriptor for (A, B).
+proc Pair(A: string, B: string) -> string {
+    return "Pair(${A}, ${B})";
+}
+
+proc list_new(items: any, count: int) -> struct {
+    return (items = items, len = count, cap = count);
+}
+
+proc map_new(entries: any, count: int) -> struct {
+    return (entries = entries, len = count);
+}
+
+proc option_some(val: any) -> struct {
+    return (has_value = true, value = val);
+}
+
+proc option_none() -> struct {
+    return (has_value = false, value = ());
+}
+
+proc pair(first: any, second: any) -> struct {
+    return (first = first, second = second);
+}

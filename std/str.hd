@@ -1,0 +1,23 @@
+// String utilities for Hashed.
+
+proc length(s: string) -> int {
+    return len(s);
+}
+
+proc is_empty(s: string) -> bool {
+    return len(s) == 0;
+}
+
+proc concat(a: string, b: string) -> string {
+    return a + b;
+}
+
+proc repeat(s: string, count: int) -> string {
+    var out = "";
+    var i = 0;
+    loop {
+        if check (i >= count) { break out; };
+        set out = out + s;
+        set i = i + 1;
+    }
+}

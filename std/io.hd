@@ -1,0 +1,36 @@
+// Standard I/O facilities for Hashed (Linux amd64).
+
+const STDIN = 0;
+const STDOUT = 1;
+const STDERR = 2;
+
+const SYS_READ = 0;
+const SYS_WRITE = 1;
+
+proc write_bytes(fd: int, buf: string, count: int) -> int {
+    return syscall(SYS_WRITE, fd, buf, count);
+}
+
+proc write(text: string) -> int {
+    return syscall(SYS_WRITE, STDOUT, text, len(text));
+}
+
+proc writeln(text: string) -> int {
+    const n = syscall(SYS_WRITE, STDOUT, text, len(text));
+    _ = syscall(SYS_WRITE, STDOUT, "\n", 1);
+    return n + 1;
+}
+
+proc eprint(text: string) -> int {
+    return syscall(SYS_WRITE, STDERR, text, len(text));
+}
+
+proc eprintln(text: string) -> int {
+    const n = syscall(SYS_WRITE, STDERR, text, len(text));
+    _ = syscall(SYS_WRITE, STDERR, "\n", 1);
+    return n + 1;
+}
+
+proc read_bytes(fd: int, buf: string, count: int) -> int {
+    return syscall(SYS_READ, fd, buf, count);
+}

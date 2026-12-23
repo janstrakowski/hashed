@@ -1,0 +1,53 @@
+// Math constants and utilities for Hashed.
+
+const PI = 3.141592653589793;
+const E = 2.718281828459045;
+const TAU = 6.283185307179586;
+
+proc abs(x: int) -> int {
+    return if check (x < 0) { -x } else { x };
+}
+
+proc min(a: int, b: int) -> int {
+    return if check (a < b) { a } else { b };
+}
+
+proc max(a: int, b: int) -> int {
+    return if check (a > b) { a } else { b };
+}
+
+proc clamp(x: int, lo: int, hi: int) -> int {
+    return if check (x < lo) { lo } else if check (x > hi) { hi } else { x };
+}
+
+proc pow(base: int, exp: int) -> int {
+    var result = 1;
+    var i = 0;
+    loop {
+        if check (i >= exp) { break; };
+        set result = result * base;
+        set i = i + 1;
+    };
+    return result;
+}
+
+proc gcd(a: int, b: int) -> int {
+    var x = abs(a);
+    var y = abs(b);
+    loop {
+        if check (y == 0) { break x; };
+        const r = x % y;
+        set x = y;
+        set y = r;
+    }
+}
+
+proc factorial(n: int) -> int {
+    var acc = 1;
+    var i = 2;
+    loop {
+        if check (i > n) { break acc; };
+        set acc = acc * i;
+        set i = i + 1;
+    }
+}

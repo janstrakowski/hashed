@@ -1,0 +1,10 @@
+// Hashed standard library root module.
+// Submodules available automatically:
+//   std.io
+//   std.fs
+//   std.collections
+//   std.math
+//   std.str
+//   std.sys.linux_amd64
+
+const version = "0.1.0";
