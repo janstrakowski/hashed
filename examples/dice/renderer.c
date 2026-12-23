@@ -453,6 +453,7 @@ static void create_buffer(VkDevice dev, VkPhysicalDevice pd, VkDeviceSize sz, Vk
 
 static VkPipeline make_pipeline(VkDevice dev, VkRenderPass rp, VkPipelineLayout layout,
                                 VkShaderModule vs, VkShaderModule fs,
+                                VkSampleCountFlagBits samples,
                                 bool has_verts, bool depth_test, bool depth_write, bool blend, VkCullModeFlags cull) {
     VkPipelineShaderStageCreateInfo stages[2] = {
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = vs, .pName = "main" },
@@ -479,7 +480,7 @@ static VkPipeline make_pipeline(VkDevice dev, VkRenderPass rp, VkPipelineLayout 
         .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
         .lineWidth = 1.0f,
     };
-    VkPipelineMultisampleStateCreateInfo ms = { .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT };
+    VkPipelineMultisampleStateCreateInfo ms = { .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = samples };
     VkPipelineDepthStencilStateCreateInfo ds = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
         .depthTestEnable = depth_test ? VK_TRUE : VK_FALSE,
@@ -632,12 +633,47 @@ int hashed_dice_run(void) {
         vkCreateImageView(dev, &ivci, NULL, &sc_views[i]);
     }
 
-    // Depth image
+    // Pick 4x MSAA if supported (falls back to 2x or 1x)
+    VkPhysicalDeviceProperties pd_props;
+    vkGetPhysicalDeviceProperties(pd, &pd_props);
+    VkSampleCountFlags sc_flags = pd_props.limits.framebufferColorSampleCounts & pd_props.limits.framebufferDepthSampleCounts;
+    VkSampleCountFlagBits msaa_samples = VK_SAMPLE_COUNT_1_BIT;
+    if (sc_flags & VK_SAMPLE_COUNT_4_BIT) msaa_samples = VK_SAMPLE_COUNT_4_BIT;
+    else if (sc_flags & VK_SAMPLE_COUNT_2_BIT) msaa_samples = VK_SAMPLE_COUNT_2_BIT;
+
+    // MSAA color image
+    VkImageCreateInfo mimg_ci = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+        .format = sfmt.format, .extent = { extent.width, extent.height, 1 },
+        .mipLevels = 1, .arrayLayers = 1, .samples = msaa_samples,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+    };
+    VkImage msaa_img = VK_NULL_HANDLE;
+    vkCreateImage(dev, &mimg_ci, NULL, &msaa_img);
+    VkMemoryRequirements mmr;
+    vkGetImageMemoryRequirements(dev, msaa_img, &mmr);
+    VkMemoryAllocateInfo mmai = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mmr.size,
+        .memoryTypeIndex = find_mem_type(pd, mmr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT),
+    };
+    VkDeviceMemory msaa_mem = VK_NULL_HANDLE;
+    vkAllocateMemory(dev, &mmai, NULL, &msaa_mem);
+    vkBindImageMemory(dev, msaa_img, msaa_mem, 0);
+    VkImageViewCreateInfo mivci = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = msaa_img,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = sfmt.format,
+        .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+    };
+    VkImageView msaa_view = VK_NULL_HANDLE;
+    vkCreateImageView(dev, &mivci, NULL, &msaa_view);
+
+    // Depth image (matches MSAA sample count)
     VkFormat depth_fmt = VK_FORMAT_D32_SFLOAT;
     VkImageCreateInfo dimg_ci = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
         .format = depth_fmt, .extent = { extent.width, extent.height, 1 },
-        .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+        .mipLevels = 1, .arrayLayers = 1, .samples = msaa_samples,
         .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
     };
     VkImage depth_img = VK_NULL_HANDLE;
@@ -659,28 +695,35 @@ int hashed_dice_run(void) {
     VkImageView depth_view = VK_NULL_HANDLE;
     vkCreateImageView(dev, &divci, NULL, &depth_view);
 
-    // Render pass
-    VkAttachmentDescription atts[2] = {
-        { .format = sfmt.format, .samples = VK_SAMPLE_COUNT_1_BIT, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED, .finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR },
-        { .format = depth_fmt, .samples = VK_SAMPLE_COUNT_1_BIT, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED, .finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL },
+    // Render pass (MSAA color + MSAA depth + resolve to swapchain)
+    VkAttachmentDescription atts[3] = {
+        { .format = sfmt.format, .samples = msaa_samples, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED, .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL },
+        { .format = depth_fmt, .samples = msaa_samples, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED, .finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL },
+        { .format = sfmt.format, .samples = VK_SAMPLE_COUNT_1_BIT, .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED, .finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR },
     };
     VkAttachmentReference col_ref = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
     VkAttachmentReference dep_ref = { 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL };
-    VkSubpassDescription subpass = { .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS, .colorAttachmentCount = 1, .pColorAttachments = &col_ref, .pDepthStencilAttachment = &dep_ref };
+    VkAttachmentReference res_ref = { 2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+    VkSubpassDescription subpass = {
+        .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
+        .colorAttachmentCount = 1, .pColorAttachments = &col_ref,
+        .pResolveAttachments = &res_ref,
+        .pDepthStencilAttachment = &dep_ref,
+    };
     VkSubpassDependency dep = {
         .srcSubpass = VK_SUBPASS_EXTERNAL, .dstSubpass = 0,
         .srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
         .dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
         .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
     };
-    VkRenderPassCreateInfo rpci = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, .attachmentCount = 2, .pAttachments = atts, .subpassCount = 1, .pSubpasses = &subpass, .dependencyCount = 1, .pDependencies = &dep };
+    VkRenderPassCreateInfo rpci = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, .attachmentCount = 3, .pAttachments = atts, .subpassCount = 1, .pSubpasses = &subpass, .dependencyCount = 1, .pDependencies = &dep };
     VkRenderPass rp = VK_NULL_HANDLE;
     vkCreateRenderPass(dev, &rpci, NULL, &rp);
 
     VkFramebuffer fbs[8];
     for (uint32_t i = 0; i < sc_count; i++) {
-        VkImageView fviews[2] = { sc_views[i], depth_view };
-        VkFramebufferCreateInfo fbci = { .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = rp, .attachmentCount = 2, .pAttachments = fviews, .width = extent.width, .height = extent.height, .layers = 1 };
+        VkImageView fviews[3] = { msaa_view, depth_view, sc_views[i] };
+        VkFramebufferCreateInfo fbci = { .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = rp, .attachmentCount = 3, .pAttachments = fviews, .width = extent.width, .height = extent.height, .layers = 1 };
         vkCreateFramebuffer(dev, &fbci, NULL, &fbs[i]);
     }
 
@@ -698,10 +741,10 @@ int hashed_dice_run(void) {
     VkShaderModule hud_fs = load_shader(dev, "examples/dice/hud.frag.spv");
     if (!die_vs || !die_fs || !plane_vs || !plane_fs || !hud_vs || !hud_fs) return 1;
 
-    VkPipeline die_pipe = make_pipeline(dev, rp, layout, die_vs, die_fs, true, true, true, false, VK_CULL_MODE_BACK_BIT);
-    VkPipeline refl_pipe = make_pipeline(dev, rp, layout, die_vs, die_fs, true, false, false, true, VK_CULL_MODE_FRONT_BIT);
-    VkPipeline plane_pipe = make_pipeline(dev, rp, layout, plane_vs, plane_fs, true, true, true, true, VK_CULL_MODE_NONE);
-    VkPipeline hud_pipe = make_pipeline(dev, rp, layout, hud_vs, hud_fs, false, false, false, true, VK_CULL_MODE_NONE);
+    VkPipeline die_pipe = make_pipeline(dev, rp, layout, die_vs, die_fs, msaa_samples, true, true, true, false, VK_CULL_MODE_BACK_BIT);
+    VkPipeline refl_pipe = make_pipeline(dev, rp, layout, die_vs, die_fs, msaa_samples, true, false, false, true, VK_CULL_MODE_FRONT_BIT);
+    VkPipeline plane_pipe = make_pipeline(dev, rp, layout, plane_vs, plane_fs, msaa_samples, true, true, true, true, VK_CULL_MODE_NONE);
+    VkPipeline hud_pipe = make_pipeline(dev, rp, layout, hud_vs, hud_fs, msaa_samples, false, false, false, true, VK_CULL_MODE_NONE);
 
     // Meshes
     Vertex *die_verts = NULL; uint32_t die_vc = 0, *die_inds = NULL, die_ic = 0;
@@ -763,6 +806,9 @@ int hashed_dice_run(void) {
                 vkDestroyFramebuffer(dev, fbs[i], NULL);
                 vkDestroyImageView(dev, sc_views[i], NULL);
             }
+            vkDestroyImageView(dev, msaa_view, NULL);
+            vkDestroyImage(dev, msaa_img, NULL);
+            vkFreeMemory(dev, msaa_mem, NULL);
             vkDestroyImageView(dev, depth_view, NULL);
             vkDestroyImage(dev, depth_img, NULL);
             vkFreeMemory(dev, depth_mem, NULL);
@@ -789,6 +835,16 @@ int hashed_dice_run(void) {
                 vkCreateImageView(dev, &ivci, NULL, &sc_views[i]);
                 vkCreateSemaphore(dev, &smci, NULL, &render_done[i]);
             }
+            mimg_ci.extent = (VkExtent3D){ extent.width, extent.height, 1 };
+            vkCreateImage(dev, &mimg_ci, NULL, &msaa_img);
+            vkGetImageMemoryRequirements(dev, msaa_img, &mmr);
+            mmai.allocationSize = mmr.size;
+            mmai.memoryTypeIndex = find_mem_type(pd, mmr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            vkAllocateMemory(dev, &mmai, NULL, &msaa_mem);
+            vkBindImageMemory(dev, msaa_img, msaa_mem, 0);
+            mivci.image = msaa_img;
+            vkCreateImageView(dev, &mivci, NULL, &msaa_view);
+
             dimg_ci.extent = (VkExtent3D){ extent.width, extent.height, 1 };
             vkCreateImage(dev, &dimg_ci, NULL, &depth_img);
             vkGetImageMemoryRequirements(dev, depth_img, &dmr);
@@ -799,8 +855,8 @@ int hashed_dice_run(void) {
             divci.image = depth_img;
             vkCreateImageView(dev, &divci, NULL, &depth_view);
             for (uint32_t i = 0; i < sc_count; i++) {
-                VkImageView fviews[2] = { sc_views[i], depth_view };
-                VkFramebufferCreateInfo fbci = { .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = rp, .attachmentCount = 2, .pAttachments = fviews, .width = extent.width, .height = extent.height, .layers = 1 };
+                VkImageView fviews[3] = { msaa_view, depth_view, sc_views[i] };
+                VkFramebufferCreateInfo fbci = { .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = rp, .attachmentCount = 3, .pAttachments = fviews, .width = extent.width, .height = extent.height, .layers = 1 };
                 vkCreateFramebuffer(dev, &fbci, NULL, &fbs[i]);
             }
         }
@@ -928,6 +984,7 @@ int hashed_dice_run(void) {
     vkDestroyPipelineLayout(dev, layout, NULL);
     for (uint32_t i = 0; i < sc_count; i++) { vkDestroyFramebuffer(dev, fbs[i], NULL); vkDestroyImageView(dev, sc_views[i], NULL); }
     vkDestroyRenderPass(dev, rp, NULL);
+    vkDestroyImageView(dev, msaa_view, NULL); vkDestroyImage(dev, msaa_img, NULL); vkFreeMemory(dev, msaa_mem, NULL);
     vkDestroyImageView(dev, depth_view, NULL); vkDestroyImage(dev, depth_img, NULL); vkFreeMemory(dev, depth_mem, NULL);
     vkDestroySwapchainKHR(dev, swapchain, NULL);
     vkDestroyDevice(dev, NULL);
