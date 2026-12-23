@@ -1,0 +1,16 @@
+// Procedural rounded-corner 6-sided die and ground plane mesh parameters.
+
+const DIE_HALF_EXTENT = 0.5;
+const DIE_CORNER_RADIUS = 0.12;
+const DIE_SUBDIVISIONS = 6;
+const DIE_CORNER_COUNT = 8;
+const PLANE_HALF_EXTENT = 8.0;
+const PLANE_Y = 0.0;
+
+// Opposite faces sum to 7 (1<->6, 2<->5, 3<->4).
+const FACE_POS_Y = 1;
+const FACE_NEG_Y = 6;
+const FACE_POS_X = 2;
+const FACE_NEG_X = 5;
+const FACE_POS_Z = 3;
+const FACE_NEG_Z = 4;

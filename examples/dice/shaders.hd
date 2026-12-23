@@ -1,0 +1,39 @@
+// Hashed shaders for the 3D rounded-corner dice scene.
+// Compiled to SPIR-V 1.3 via `hashed spirv examples/dice/shaders.hd --stage <stage> --entry <proc>`.
+
+proc die_vert() {
+    const pos = vec3(0.0, 1.0, 0.0);
+    const nrm = normalize(vec3(0.2, 0.9, 0.3));
+    const rim = dot(nrm, normalize(vec3(0.0, 1.0, 0.0)));
+    const out_pos = scale_vec(pos, rim);
+}
+
+proc die_frag() {
+    const normal = normalize(vec3(0.0, 1.0, 0.2));
+    const light_dir = normalize(vec3(0.0, 1.0, 0.0));
+    const view_dir = normalize(vec3(0.0, 0.6, 0.8));
+    const ndl = max(dot(normal, light_dir), 0.0);
+    const refl = reflect(light_dir, normal);
+    const spec = pow(max(dot(refl, view_dir), 0.0), 32.0);
+    const base_color = vec3(0.92, 0.90, 0.86);
+    const lit = scale_vec(base_color, ndl);
+    const final_rgb = lit + scale_vec(vec3(1.0, 0.98, 0.94), spec);
+}
+
+proc plane_frag() {
+    const world_pos = vec3(0.0, 0.0, 0.0);
+    const spot_pos = vec3(0.0, 5.0, 0.0);
+    const to_spot = normalize(spot_pos - world_pos);
+    const spot_cos = dot(to_spot, vec3(0.0, 1.0, 0.0));
+    const cone = smoothstep(0.65, 0.92, spot_cos);
+    const albedo = vec3(0.03, 0.03, 0.035);
+    const reflection_tint = vec3(0.08, 0.08, 0.09);
+    const floor_rgb = scale_vec(albedo + reflection_tint, cone);
+}
+
+proc hud_frag() {
+    const fg = vec3(0.85, 0.88, 0.92);
+    const bg = vec3(0.01, 0.01, 0.015);
+    const alpha = vec3(0.85, 0.85, 0.85);
+    const out_rgb = mix(bg, fg, alpha);
+}
