@@ -28,6 +28,18 @@ const Local = struct {
     slot: i32, // negative offset in bytes from rbp: [rbp + slot]
     is_string: bool = false,
     str_len_slot: i32 = 0,
+    is_array: bool = false,
+    arr_len: usize = 0,
+    struct_fields: []const []const u8 = &.{},
+    is_proc: bool = false,
+};
+
+const ProcDef = struct {
+    name: []const u8,
+    label: usize,
+    params: []const ast.ProcParam,
+    returns: []const ast.ProcReturn,
+    body: *const ast.Expr,
 };
 
 const LoopCtx = struct {
@@ -60,6 +72,14 @@ pub const Emitter = struct {
     // Tracks whether the most recently emitted expression produced a string (len in rcx)
     last_is_string: bool = false,
     last_str_len_static: ?usize = null,
+    last_is_array: bool = false,
+    last_arr_len: usize = 0,
+    last_struct_fields: []const []const u8 = &.{},
+    procs: std.ArrayListUnmanaged(ProcDef) = .empty,
+    print_int_label: ?usize = null,
+    in_proc: bool = false,
+    proc_epilogue_label: ?usize = null,
+    proc_return_fields: []const []const u8 = &.{},
 
     pub fn init(
         allocator: std.mem.Allocator,
@@ -254,9 +274,191 @@ pub const Emitter = struct {
         try self.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx (no failure)
     }
 
+    fn findProc(self: *const Emitter, name: []const u8) ?ProcDef {
+        var i = self.procs.items.len;
+        while (i > 0) {
+            i -= 1;
+            if (std.mem.eql(u8, self.procs.items[i].name, name)) {
+                return self.procs.items[i];
+            }
+        }
+        return null;
+    }
+
+    fn emitPanicMsg(self: *Emitter, msg: []const u8) !void {
+        const off = try self.addRodata(msg);
+        try self.emitWriteFd(2, off, msg.len);
+        try self.emitExit(1);
+    }
+
+    /// Emits a small reusable x86_64 helper that prints signed 64-bit integer in `rax` to stdout.
+    fn emitPrintIntHelper(self: *Emitter) !void {
+        const lbl = try self.newLabel();
+        self.print_int_label = lbl;
+        const done_lbl = try self.newLabel();
+        const pos_lbl = try self.newLabel();
+        const loop_lbl = try self.newLabel();
+
+        try self.emit(0xE9); // jmp done_lbl (skip helper during inline execution)
+        try self.emitRel32Patch(done_lbl);
+
+        self.bindLabel(lbl);
+        // push rbp; mov rbp, rsp; sub rsp, 32
+        try self.emitBytes(&.{ 0x55, 0x48, 0x89, 0xE5, 0x48, 0x83, 0xEC, 0x20 });
+        // r8 = sign flag (0), rdi = buffer end (rbp)
+        try self.emitBytes(&.{ 0x4D, 0x31, 0xC0 }); // xor r8, r8
+        try self.emitBytes(&.{ 0x48, 0x89, 0xEF }); // mov rdi, rbp
+        // Check negative
+        try self.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
+        try self.emitBytes(&.{ 0x0F, 0x89 }); // jns pos_lbl
+        try self.emitRel32Patch(pos_lbl);
+        try self.emitBytes(&.{ 0x48, 0xF7, 0xD8 }); // neg rax
+        try self.emitBytes(&.{ 0x49, 0xC7, 0xC0, 0x01, 0x00, 0x00, 0x00 }); // mov r8, 1
+        self.bindLabel(pos_lbl);
+        // rcx = 10
+        try self.emitMovRegImm64(0xB9, 10);
+        self.bindLabel(loop_lbl);
+        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+        try self.emitBytes(&.{ 0x48, 0xF7, 0xF1 }); // div rcx (unsigned: rax = q, rdx = r)
+        try self.emitBytes(&.{ 0x80, 0xC2, '0' }); // add dl, '0'
+        try self.emitBytes(&.{ 0x48, 0xFF, 0xCF }); // dec rdi
+        try self.emitBytes(&.{ 0x88, 0x17 }); // mov [rdi], dl
+        try self.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
+        try self.emitBytes(&.{ 0x0F, 0x85 }); // jnz loop_lbl
+        try self.emitRel32Patch(loop_lbl);
+        // Add '-' if r8 != 0
+        const no_minus = try self.newLabel();
+        try self.emitBytes(&.{ 0x4D, 0x85, 0xC0 }); // test r8, r8
+        try self.emitBytes(&.{ 0x0F, 0x84 }); // jz no_minus
+        try self.emitRel32Patch(no_minus);
+        try self.emitBytes(&.{ 0x48, 0xFF, 0xCF }); // dec rdi
+        try self.emitBytes(&.{ 0xC6, 0x07, '-' }); // mov byte [rdi], '-'
+        self.bindLabel(no_minus);
+        // sys_write(1, rdi, rbp - rdi)
+        try self.emitBytes(&.{ 0x48, 0x89, 0xFE }); // mov rsi, rdi
+        try self.emitBytes(&.{ 0x48, 0x89, 0xEA }); // mov rdx, rbp
+        try self.emitBytes(&.{ 0x48, 0x29, 0xFA }); // sub rdx, rdi
+        try self.emitMovRegImm64(0xB8, 1); // sys_write
+        try self.emitMovRegImm64(0xBF, 1); // stdout
+        try self.emitBytes(&.{ 0x0F, 0x05 }); // syscall
+        // mov rsp, rbp; pop rbp; ret
+        try self.emitBytes(&.{ 0x48, 0x89, 0xEC, 0x5D, 0xC3 });
+
+        self.bindLabel(done_lbl);
+    }
+
+    fn emitCallPrintInt(self: *Emitter) !void {
+        const lbl = self.print_int_label orelse return error.UnsupportedExpr;
+        try self.emit(0xE8); // call rel32
+        try self.emitRel32Patch(lbl);
+    }
+
+    fn emitProcBody(self: *Emitter, pd: ProcDef) !void {
+        const skip_lbl = try self.newLabel();
+        try self.emit(0xE9); // jmp skip_lbl (don't fall into proc body)
+        try self.emitRel32Patch(skip_lbl);
+
+        self.bindLabel(pd.label);
+        // Save caller state
+        const saved_locals = self.locals;
+        const saved_next_slot = self.next_slot;
+        const saved_in_proc = self.in_proc;
+        const saved_epilogue = self.proc_epilogue_label;
+        const saved_ret_fields = self.proc_return_fields;
+        const saved_loops = self.loops;
+        const saved_blocks = self.blocks;
+
+        self.locals = .empty;
+        self.next_slot = 0;
+        self.in_proc = true;
+        const epilogue_lbl = try self.newLabel();
+        self.proc_epilogue_label = epilogue_lbl;
+        self.loops = .empty;
+        self.blocks = .empty;
+
+        var ret_fields_list: std.ArrayListUnmanaged([]const u8) = .empty;
+        for (pd.returns) |r| {
+            try ret_fields_list.append(self.allocator, r.name orelse "");
+        }
+        self.proc_return_fields = try ret_fields_list.toOwnedSlice(self.allocator);
+
+        // Prologue: push rbp; mov rbp, rsp; sub rsp, 512
+        try self.emitBytes(&.{ 0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC });
+        try self.emitU32(512);
+
+        // Spill register params (rdi, rsi, rdx, rcx, r8, r9) into local slots
+        for (pd.params, 0..) |p, i| {
+            const loc = try self.allocLocal(p.name, false);
+            switch (i) {
+                0 => try self.emitBytes(&.{ 0x48, 0x89, 0xBD }), // mov [rbp + slot], rdi
+                1 => try self.emitBytes(&.{ 0x48, 0x89, 0xB5 }), // mov [rbp + slot], rsi
+                2 => try self.emitBytes(&.{ 0x48, 0x89, 0x95 }), // mov [rbp + slot], rdx
+                3 => try self.emitBytes(&.{ 0x48, 0x89, 0x8D }), // mov [rbp + slot], rcx
+                4 => try self.emitBytes(&.{ 0x4C, 0x89, 0x85 }), // mov [rbp + slot], r8
+                5 => try self.emitBytes(&.{ 0x4C, 0x89, 0x8D }), // mov [rbp + slot], r9
+                else => try self.emitBytes(&.{ 0x48, 0x89, 0x85 }),
+            }
+            try self.emitU32(@bitCast(loc.slot));
+        }
+
+        try self.emitExpr(pd.body);
+
+        self.bindLabel(epilogue_lbl);
+        // Epilogue: mov rsp, rbp; pop rbp; ret
+        try self.emitBytes(&.{ 0x48, 0x89, 0xEC, 0x5D, 0xC3 });
+
+        // Restore caller state
+        self.locals = saved_locals;
+        self.next_slot = saved_next_slot;
+        self.in_proc = saved_in_proc;
+        self.proc_epilogue_label = saved_epilogue;
+        self.proc_return_fields = saved_ret_fields;
+        self.loops = saved_loops;
+        self.blocks = saved_blocks;
+
+        self.bindLabel(skip_lbl);
+    }
+
+    fn emitIndexAccess(self: *Emitter, target: *const ast.Expr, key: *const ast.Expr) CodegenError!void {
+        try self.emitExpr(target);
+        const arr_len = self.last_arr_len;
+        const is_arr = self.last_is_array;
+        try self.emit(0x50); // push ptr
+        try self.emitExpr(key); // idx in rax
+        try self.emitBytes(&.{ 0x48, 0x89, 0xC1 }); // mov rcx, rax (idx)
+        try self.emit(0x58); // pop rax (ptr)
+
+        if (is_arr) {
+            // Bounds check: 0 <= idx < arr_len
+            const oob_lbl = try self.newLabel();
+            const ok_lbl = try self.newLabel();
+            try self.emitBytes(&.{ 0x48, 0x85, 0xC9 }); // test rcx, rcx
+            try self.emitBytes(&.{ 0x0F, 0x88 }); // js oob_lbl (idx < 0)
+            try self.emitRel32Patch(oob_lbl);
+            try self.emitBytes(&.{ 0x48, 0x81, 0xF9 }); // cmp rcx, arr_len
+            try self.emitU32(@intCast(arr_len));
+            try self.emitBytes(&.{ 0x0F, 0x8D }); // jge oob_lbl (idx >= arr_len)
+            try self.emitRel32Patch(oob_lbl);
+            try self.emit(0xE9); // jmp ok_lbl
+            try self.emitRel32Patch(ok_lbl);
+            self.bindLabel(oob_lbl);
+            try self.emitPanicMsg("panic: index out of bounds\n");
+            self.bindLabel(ok_lbl);
+        }
+
+        // Load [rax + rcx * 8]
+        try self.emitBytes(&.{ 0x48, 0x8B, 0x04, 0xC8 }); // mov rax, [rax + rcx*8]
+        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+        self.last_is_string = false;
+        self.last_is_array = false;
+    }
+
     pub fn emitExpr(self: *Emitter, expr: *const ast.Expr) CodegenError!void {
         self.last_is_string = false;
         self.last_str_len_static = null;
+        self.last_is_array = false;
+        self.last_arr_len = 0;
+        self.last_struct_fields = &.{};
 
         switch (expr.*) {
             .unit => {
@@ -326,14 +528,139 @@ pub const Emitter = struct {
                     try self.emitLoadRcxSlot(loc.str_len_slot);
                     self.last_is_string = true;
                 }
+                if (loc.is_array) {
+                    self.last_is_array = true;
+                    self.last_arr_len = loc.arr_len;
+                }
+                if (loc.struct_fields.len > 0) {
+                    self.last_struct_fields = loc.struct_fields;
+                }
                 try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
             },
+            .tuple => |items| {
+                const base_slot = self.next_slot - @as(i32, @intCast(items.len * 8));
+                self.next_slot = base_slot;
+                for (items, 0..) |item, i| {
+                    try self.emitExpr(item);
+                    const slot = base_slot + @as(i32, @intCast(i * 8));
+                    try self.emitStoreSlot(slot);
+                }
+                // lea rax, [rbp + base_slot]
+                try self.emitBytes(&.{ 0x48, 0x8D, 0x85 });
+                try self.emitU32(@bitCast(base_slot));
+                try self.emitMovRegImm64(0xB9, @intCast(items.len)); // mov rcx, len
+                try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                self.last_is_array = true;
+                self.last_arr_len = items.len;
+            },
+            .struct_lit => |fields| {
+                const base_slot = self.next_slot - @as(i32, @intCast(fields.len * 8));
+                self.next_slot = base_slot;
+                const fnames = try self.allocator.alloc([]const u8, fields.len);
+                for (fields, 0..) |f, i| {
+                    try self.emitExpr(f.value);
+                    const slot = base_slot + @as(i32, @intCast(i * 8));
+                    try self.emitStoreSlot(slot);
+                    fnames[i] = f.name;
+                }
+                // lea rax, [rbp + base_slot]
+                try self.emitBytes(&.{ 0x48, 0x8D, 0x85 });
+                try self.emitU32(@bitCast(base_slot));
+                try self.emitMovRegImm64(0xB9, @intCast(fields.len));
+                try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                self.last_is_array = true;
+                self.last_arr_len = fields.len;
+                self.last_struct_fields = fnames;
+            },
+            .field_access => |fa| {
+                try self.emitExpr(fa.target);
+                var field_idx: ?usize = null;
+                for (self.last_struct_fields, 0..) |fn_name, i| {
+                    if (std.mem.eql(u8, fn_name, fa.field)) {
+                        field_idx = i;
+                        break;
+                    }
+                }
+                const idx = field_idx orelse return error.UndefinedVariable;
+                // mov rax, [rax + idx * 8]
+                try self.emitBytes(&.{ 0x48, 0x8B, 0x80 });
+                try self.emitU32(@intCast(idx * 8));
+                try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+            },
+            .ref_expr => |inner| {
+                if (inner.* == .ident) {
+                    const loc = self.findLocal(inner.ident) orelse return error.UndefinedVariable;
+                    // lea rax, [rbp + loc.slot]
+                    try self.emitBytes(&.{ 0x48, 0x8D, 0x85 });
+                    try self.emitU32(@bitCast(loc.slot));
+                    try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                    return;
+                }
+                try self.emitExpr(inner);
+                self.next_slot -= 8;
+                const slot = self.next_slot;
+                try self.emitStoreSlot(slot);
+                try self.emitBytes(&.{ 0x48, 0x8D, 0x85 });
+                try self.emitU32(@bitCast(slot));
+                try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+            },
+            .index_expr => |ix| try self.emitIndexAccess(ix.target, ix.key),
+            .proc_lit => |pl| {
+                const lbl = try self.newLabel();
+                const pd: ProcDef = .{
+                    .name = "",
+                    .label = lbl,
+                    .params = pl.params,
+                    .returns = pl.returns,
+                    .body = pl.body,
+                };
+                try self.emitProcBody(pd);
+                try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
+            },
             .const_decl => |d| {
+                if (d.value.* == .proc_lit) {
+                    const lbl = try self.newLabel();
+                    const pd: ProcDef = .{
+                        .name = d.name,
+                        .label = lbl,
+                        .params = d.value.proc_lit.params,
+                        .returns = d.value.proc_lit.returns,
+                        .body = d.value.proc_lit.body,
+                    };
+                    try self.procs.append(self.allocator, pd);
+                    try self.emitProcBody(pd);
+                    var loc = try self.allocLocal(d.name, false);
+                    loc.is_proc = true;
+                    try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
+                    return;
+                }
                 try self.emitExpr(d.value);
                 const is_str = self.last_is_string;
+                const is_arr = self.last_is_array;
+                const arr_len = self.last_arr_len;
+                const sf = self.last_struct_fields;
                 const loc = try self.allocLocal(d.name, is_str);
+                for (self.locals.items) |*l| {
+                    if (std.mem.eql(u8, l.name, d.name)) {
+                        l.is_array = is_arr;
+                        l.arr_len = arr_len;
+                        l.struct_fields = sf;
+                    }
+                }
                 try self.emitStoreSlot(loc.slot);
                 if (is_str) try self.emitStoreRcxSlot(loc.str_len_slot);
+            },
+            .multi_const_decl => |d| {
+                try self.emitExpr(d.value);
+                // rax points to tuple/struct buffer of 8-byte slots
+                try self.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
+                for (d.names, 0..) |name, i| {
+                    const loc = try self.allocLocal(name, false);
+                    // mov rax, [r11 + i*8]
+                    try self.emitBytes(&.{ 0x49, 0x8B, 0x83 });
+                    try self.emitU32(@intCast(i * 8));
+                    try self.emitStoreSlot(loc.slot);
+                }
             },
             .var_decl => |d| {
                 if (d.value) |v| {
@@ -342,15 +669,45 @@ pub const Emitter = struct {
                     try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
                 }
                 const is_str = self.last_is_string;
+                const is_arr = self.last_is_array;
+                const arr_len = self.last_arr_len;
+                const sf = self.last_struct_fields;
                 const loc = try self.allocLocal(d.name, is_str);
+                for (self.locals.items) |*l| {
+                    if (std.mem.eql(u8, l.name, d.name)) {
+                        l.is_array = is_arr;
+                        l.arr_len = arr_len;
+                        l.struct_fields = sf;
+                    }
+                }
                 try self.emitStoreSlot(loc.slot);
                 if (is_str) try self.emitStoreRcxSlot(loc.str_len_slot);
+            },
+            .multi_var_decl => |d| {
+                try self.emitExpr(d.value);
+                try self.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
+                for (d.names, 0..) |name, i| {
+                    const loc = try self.allocLocal(name, false);
+                    try self.emitBytes(&.{ 0x49, 0x8B, 0x83 });
+                    try self.emitU32(@intCast(i * 8));
+                    try self.emitStoreSlot(loc.slot);
+                }
             },
             .assign => |a| {
                 try self.emitExpr(a.value);
                 const loc = self.findLocal(a.name) orelse return error.UndefinedVariable;
                 try self.emitStoreSlot(loc.slot);
                 if (loc.is_string) try self.emitStoreRcxSlot(loc.str_len_slot);
+            },
+            .multi_assign => |a| {
+                try self.emitExpr(a.value);
+                try self.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
+                for (a.names, 0..) |name, i| {
+                    const loc = self.findLocal(name) orelse return error.UndefinedVariable;
+                    try self.emitBytes(&.{ 0x49, 0x8B, 0x83 });
+                    try self.emitU32(@intCast(i * 8));
+                    try self.emitStoreSlot(loc.slot);
+                }
             },
             .block => |items| {
                 const end_lbl = try self.newLabel();
@@ -501,31 +858,87 @@ pub const Emitter = struct {
                 }
             },
             .ret => |vals| {
-                if (vals.len > 0) {
+                if (vals.len == 0) {
+                    try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
+                } else if (vals.len == 1) {
                     try self.emitExpr(vals[0]);
                 } else {
-                    try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
+                    const base_slot = self.next_slot - @as(i32, @intCast(vals.len * 8));
+                    self.next_slot = base_slot;
+                    for (vals, 0..) |item, i| {
+                        try self.emitExpr(item);
+                        if (self.in_proc) {
+                            // Propagate failure immediately if a return expression failed (rdx != 0)
+                            const ok_lbl = try self.newLabel();
+                            try self.emitBytes(&.{ 0x48, 0x85, 0xD2 }); // test rdx, rdx
+                            try self.emitBytes(&.{ 0x0F, 0x84 }); // jz ok_lbl
+                            try self.emitRel32Patch(ok_lbl);
+                            try self.emit(0xE9); // jmp proc_epilogue
+                            try self.emitRel32Patch(self.proc_epilogue_label.?);
+                            self.bindLabel(ok_lbl);
+                        }
+                        const slot = base_slot + @as(i32, @intCast(i * 8));
+                        try self.emitStoreSlot(slot);
+                    }
+                    try self.emitBytes(&.{ 0x48, 0x8D, 0x85 }); // lea rax, [rbp + base_slot]
+                    try self.emitU32(@bitCast(base_slot));
+                    try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
                 }
-                // Top-level return exits with rax
-                try self.emitBytes(&.{ 0x48, 0x89, 0xC7 }); // mov rdi, rax
-                try self.emitMovRegImm64(0xB8, 60); // sys_exit
-                try self.emitBytes(&.{ 0x0F, 0x05 });
+                if (self.in_proc) {
+                    try self.emit(0xE9); // jmp proc_epilogue
+                    try self.emitRel32Patch(self.proc_epilogue_label.?);
+                } else {
+                    try self.emitBytes(&.{ 0x48, 0x89, 0xC7 }); // mov rdi, rax
+                    try self.emitMovRegImm64(0xB8, 60); // sys_exit
+                    try self.emitBytes(&.{ 0x0F, 0x05 });
+                }
             },
             .call => |c| {
                 if (c.callee.* == .ident) {
                     const name = c.callee.ident;
+                    // Disambiguate `a[key]` indexing when callee is a non-proc local variable!
+                    if (c.propagate and c.args.len == 1 and c.args[0].name == null and
+                        self.findProc(name) == null and
+                        !std.mem.eql(u8, name, "print") and
+                        !std.mem.eql(u8, name, "println") and
+                        !std.mem.eql(u8, name, "assert") and
+                        !std.mem.eql(u8, name, "panic") and
+                        !std.mem.eql(u8, name, "syscall"))
+                    {
+                        try self.emitIndexAccess(c.callee, c.args[0].value);
+                        return;
+                    }
                     if (std.mem.eql(u8, name, "print") or std.mem.eql(u8, name, "println")) {
                         for (c.args) |arg| {
-                            try self.emitExpr(arg.value);
-                            if (self.last_is_string) {
-                                // rax = ptr, rcx = len
-                                try self.emitBytes(&.{ 0x48, 0x89, 0xC6 }); // mov rsi, rax
-                                try self.emitBytes(&.{ 0x48, 0x89, 0xCA }); // mov rdx, rcx
-                                try self.emitMovRegImm64(0xB8, 1); // sys_write
-                                try self.emitMovRegImm64(0xBF, 1); // stdout
-                                try self.emitBytes(&.{ 0x0F, 0x05 }); // syscall
+                            if (arg.value.* == .string) {
+                                for (arg.value.string) |part| switch (part) {
+                                    .text => |t| {
+                                        const off = try self.addRodata(t);
+                                        try self.emitWriteFd1(off, t.len);
+                                    },
+                                    .expr => |inner| {
+                                        try self.emitExpr(inner);
+                                        if (self.last_is_string) {
+                                            try self.emitBytes(&.{ 0x48, 0x89, 0xC6, 0x48, 0x89, 0xCA });
+                                            try self.emitMovRegImm64(0xB8, 1);
+                                            try self.emitMovRegImm64(0xBF, 1);
+                                            try self.emitBytes(&.{ 0x0F, 0x05 });
+                                        } else {
+                                            try self.emitCallPrintInt();
+                                        }
+                                    },
+                                };
                             } else {
-                                // Minimal integer print fallback: skip or print decimal digit if small
+                                try self.emitExpr(arg.value);
+                                if (self.last_is_string) {
+                                    try self.emitBytes(&.{ 0x48, 0x89, 0xC6 }); // mov rsi, rax
+                                    try self.emitBytes(&.{ 0x48, 0x89, 0xCA }); // mov rdx, rcx
+                                    try self.emitMovRegImm64(0xB8, 1); // sys_write
+                                    try self.emitMovRegImm64(0xBF, 1); // stdout
+                                    try self.emitBytes(&.{ 0x0F, 0x05 }); // syscall
+                                } else {
+                                    try self.emitCallPrintInt();
+                                }
                             }
                         }
                         if (std.mem.eql(u8, name, "println")) {
@@ -542,13 +955,25 @@ pub const Emitter = struct {
                             try self.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
                             try self.emitBytes(&.{ 0x0F, 0x85 }); // jnz ok_lbl
                             try self.emitRel32Patch(ok_lbl);
-                            const msg = "panic: assertion failed\n";
-                            const off = try self.addRodata(msg);
-                            try self.emitWriteFd(2, off, msg.len);
-                            try self.emitExit(1);
+                            try self.emitPanicMsg("panic: assertion failed\n");
                             self.bindLabel(ok_lbl);
                         }
                         try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "panic")) {
+                        if (c.args.len >= 1 and c.args[0].value.* == .string and c.args[0].value.string.len == 1 and c.args[0].value.string[0] == .text) {
+                            const pfx_off = try self.addRodata("panic: ");
+                            try self.emitWriteFd(2, pfx_off, 7);
+                            const msg = c.args[0].value.string[0].text;
+                            const msg_off = try self.addRodata(msg);
+                            try self.emitWriteFd(2, msg_off, msg.len);
+                            const nl_off = try self.addRodata("\n");
+                            try self.emitWriteFd(2, nl_off, 1);
+                            try self.emitExit(1);
+                        } else {
+                            try self.emitPanicMsg("panic\n");
+                        }
                         return;
                     }
                     if (std.mem.eql(u8, name, "syscall")) {
@@ -558,7 +983,6 @@ pub const Emitter = struct {
                             try self.emitExpr(c.args[i].value);
                             try self.emit(0x50); // push rax
                         }
-                        // Pop in reverse order into registers: rax, rdi, rsi, rdx, r10, r8, r9
                         var idx = n;
                         while (idx > 0) {
                             idx -= 1;
@@ -577,10 +1001,48 @@ pub const Emitter = struct {
                         try self.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
                         return;
                     }
+                    // User-defined procedure call!
+                    if (self.findProc(name)) |pd| {
+                        const n = @min(c.args.len, 6);
+                        for (0..n) |i| {
+                            try self.emitExpr(c.args[i].value);
+                            try self.emit(0x50); // push arg
+                        }
+                        var idx = n;
+                        while (idx > 0) {
+                            idx -= 1;
+                            switch (idx) {
+                                0 => try self.emit(0x5F), // pop rdi
+                                1 => try self.emit(0x5E), // pop rsi
+                                2 => try self.emit(0x5A), // pop rdx
+                                3 => try self.emit(0x59), // pop rcx
+                                4 => try self.emitBytes(&.{ 0x41, 0x58 }), // pop r8
+                                5 => try self.emitBytes(&.{ 0x41, 0x59 }), // pop r9
+                                else => unreachable,
+                            }
+                        }
+                        try self.emit(0xE8); // call rel32
+                        try self.emitRel32Patch(pd.label);
+                        if (!c.propagate) {
+                            const ok_lbl = try self.newLabel();
+                            try self.emitBytes(&.{ 0x48, 0x85, 0xD2 }); // test rdx, rdx
+                            try self.emitBytes(&.{ 0x0F, 0x84 }); // jz ok_lbl
+                            try self.emitRel32Patch(ok_lbl);
+                            try self.emitPanicMsg("panic: procedure failed\n");
+                            self.bindLabel(ok_lbl);
+                        }
+                        if (pd.returns.len > 1) {
+                            self.last_is_array = true;
+                            self.last_arr_len = pd.returns.len;
+                            var fnames = try self.allocator.alloc([]const u8, pd.returns.len);
+                            for (pd.returns, 0..) |r, i| fnames[i] = r.name orelse "";
+                            self.last_struct_fields = fnames;
+                        }
+                        return;
+                    }
                 }
                 return error.UnsupportedExpr;
             },
-            else => return error.UnsupportedExpr,
         }
     }
 
@@ -661,6 +1123,9 @@ pub fn compileModuleToElf64(
     // Function prologue: push rbp; mov rbp, rsp; sub rsp, 1024
     try emitter.emitBytes(&.{ 0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC });
     try emitter.emitU32(1024);
+
+    // Emit runtime decimal integer printing helper
+    try emitter.emitPrintIntHelper();
 
     if (mod.program) |prog| {
         for (prog.exprs) |expr| {
