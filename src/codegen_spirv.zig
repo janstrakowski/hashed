@@ -30,6 +30,8 @@ pub const Stage = enum {
 
 // SPIR-V Opcodes
 const OpName: u16 = 5;
+const OpExtInstImport: u16 = 11;
+const OpExtInst: u16 = 12;
 const OpCapability: u16 = 17;
 const OpMemoryModel: u16 = 14;
 const OpEntryPoint: u16 = 15;
@@ -40,6 +42,7 @@ const OpTypeInt: u16 = 21;
 const OpTypeFloat: u16 = 22;
 const OpTypeVector: u16 = 23;
 const OpTypeMatrix: u16 = 24;
+const OpTypeStruct: u16 = 30;
 const OpTypePointer: u16 = 32;
 const OpTypeFunction: u16 = 33;
 const OpConstantTrue: u16 = 41;
@@ -50,7 +53,13 @@ const OpFunctionEnd: u16 = 56;
 const OpVariable: u16 = 59;
 const OpLoad: u16 = 61;
 const OpStore: u16 = 62;
+const OpDecorate: u16 = 71;
+const OpMemberDecorate: u16 = 72;
 const OpCompositeConstruct: u16 = 80;
+const OpCompositeExtract: u16 = 81;
+const OpVectorTimesScalar: u16 = 142;
+const OpMatrixTimesVector: u16 = 145;
+const OpDot: u16 = 148;
 const OpFNegate: u16 = 127;
 const OpIAdd: u16 = 128;
 const OpFAdd: u16 = 129;
@@ -75,9 +84,37 @@ const OpSGreaterThan: u16 = 173;
 const OpSLessThanEqual: u16 = 179;
 const OpSGreaterThanEqual: u16 = 175;
 const OpLabel: u16 = 248;
+const OpSelectionMerge: u16 = 247;
+const OpBranch: u16 = 249;
+const OpBranchConditional: u16 = 250;
 const OpReturn: u16 = 253;
 
+const StorageClassInput: u32 = 1;
+const StorageClassOutput: u32 = 3;
 const StorageClassFunction: u32 = 7;
+const StorageClassPushConstant: u32 = 9;
+
+// GLSL.std.450 Extended Instruction IDs
+const GLSL_FAbs: u32 = 4;
+const GLSL_Floor: u32 = 8;
+const GLSL_Fract: u32 = 10;
+const GLSL_Pow: u32 = 26;
+const GLSL_Sqrt: u32 = 31;
+const GLSL_FMin: u32 = 37;
+const GLSL_FMax: u32 = 40;
+const GLSL_FClamp: u32 = 43;
+const GLSL_FMix: u32 = 46;
+const GLSL_SmoothStep: u32 = 49;
+const GLSL_Length: u32 = 66;
+const GLSL_Normalize: u32 = 69;
+const GLSL_Reflect: u32 = 71;
+
+// Decorations
+const DecBlock: u32 = 2;
+const DecBuiltIn: u32 = 11;
+const DecLocation: u32 = 30;
+const DecOffset: u32 = 35;
+const BuiltInPosition: u32 = 0;
 
 const SpirvVal = struct {
     id: u32,
@@ -100,13 +137,17 @@ pub const SpirvEmitter = struct {
 
     // Ordered SPIR-V sections (required by spirv-val)
     capabilities: std.ArrayListUnmanaged(u32) = .empty,
+    ext_imports: std.ArrayListUnmanaged(u32) = .empty,
     memory_model: std.ArrayListUnmanaged(u32) = .empty,
     entry_points: std.ArrayListUnmanaged(u32) = .empty,
     exec_modes: std.ArrayListUnmanaged(u32) = .empty,
     debug_names: std.ArrayListUnmanaged(u32) = .empty,
+    decorations: std.ArrayListUnmanaged(u32) = .empty,
     types_consts: std.ArrayListUnmanaged(u32) = .empty,
+    globals: std.ArrayListUnmanaged(u32) = .empty,
     func_vars: std.ArrayListUnmanaged(u32) = .empty,
     func_body: std.ArrayListUnmanaged(u32) = .empty,
+    glsl_ext_id: u32 = 0,
 
     // Cached core type IDs
     t_void: u32 = 0,
@@ -385,9 +426,83 @@ pub const SpirvEmitter = struct {
                     .is_bool = out_type == self.t_bool,
                 };
             },
+            .field_access => |fa| {
+                const target = (try self.emitExpr(fa.target)) orelse return null;
+                const comp: ?u32 = if (std.mem.eql(u8, fa.field, "x"))
+                    0
+                else if (std.mem.eql(u8, fa.field, "y"))
+                    1
+                else if (std.mem.eql(u8, fa.field, "z"))
+                    2
+                else if (std.mem.eql(u8, fa.field, "w"))
+                    3
+                else
+                    null;
+                if (comp) |idx| {
+                    const res = self.allocId();
+                    try self.emitInst(&self.func_body, OpCompositeExtract, &.{ self.t_f32, res, target.id, idx });
+                    return .{ .id = res, .type_id = self.t_f32, .is_float = true };
+                }
+                return null;
+            },
             .call => |c| {
                 if (c.callee.* == .ident) {
                     const name = c.callee.ident;
+                    // GLSL.std.450 extended instruction builtins
+                    const glsl_op: ?u32 =
+                        if (std.mem.eql(u8, name, "normalize")) GLSL_Normalize
+                        else if (std.mem.eql(u8, name, "reflect")) GLSL_Reflect
+                        else if (std.mem.eql(u8, name, "pow")) GLSL_Pow
+                        else if (std.mem.eql(u8, name, "sqrt")) GLSL_Sqrt
+                        else if (std.mem.eql(u8, name, "length")) GLSL_Length
+                        else if (std.mem.eql(u8, name, "clamp")) GLSL_FClamp
+                        else if (std.mem.eql(u8, name, "smoothstep")) GLSL_SmoothStep
+                        else if (std.mem.eql(u8, name, "mix")) GLSL_FMix
+                        else if (std.mem.eql(u8, name, "max")) GLSL_FMax
+                        else if (std.mem.eql(u8, name, "min")) GLSL_FMin
+                        else if (std.mem.eql(u8, name, "abs")) GLSL_FAbs
+                        else if (std.mem.eql(u8, name, "floor")) GLSL_Floor
+                        else if (std.mem.eql(u8, name, "fract")) GLSL_Fract
+                        else null;
+
+                    if (glsl_op) |ext_inst| {
+                        var arg_vals: std.ArrayListUnmanaged(SpirvVal) = .empty;
+                        for (c.args) |arg| {
+                            if (try self.emitExpr(arg.value)) |av| try arg_vals.append(self.allocator, av);
+                        }
+                        if (arg_vals.items.len > 0) {
+                            const out_type = if (ext_inst == GLSL_Length) self.t_f32 else arg_vals.items[0].type_id;
+                            const res = self.allocId();
+                            var ops: std.ArrayListUnmanaged(u32) = .empty;
+                            try ops.appendSlice(self.allocator, &.{ out_type, res, self.glsl_ext_id, ext_inst });
+                            for (arg_vals.items) |av| try ops.append(self.allocator, av.id);
+                            try self.emitInst(&self.func_body, OpExtInst, ops.items);
+                            return .{ .id = res, .type_id = out_type, .is_float = true };
+                        }
+                    }
+
+                    if (std.mem.eql(u8, name, "dot") and c.args.len == 2) {
+                        const a = (try self.emitExpr(c.args[0].value)) orelse return null;
+                        const b = (try self.emitExpr(c.args[1].value)) orelse return null;
+                        const res = self.allocId();
+                        try self.emitInst(&self.func_body, OpDot, &.{ self.t_f32, res, a.id, b.id });
+                        return .{ .id = res, .type_id = self.t_f32, .is_float = true };
+                    }
+                    if (std.mem.eql(u8, name, "mul_mat_vec") and c.args.len == 2) {
+                        const m = (try self.emitExpr(c.args[0].value)) orelse return null;
+                        const v = (try self.emitExpr(c.args[1].value)) orelse return null;
+                        const res = self.allocId();
+                        try self.emitInst(&self.func_body, OpMatrixTimesVector, &.{ v.type_id, res, m.id, v.id });
+                        return .{ .id = res, .type_id = v.type_id, .is_float = true };
+                    }
+                    if (std.mem.eql(u8, name, "scale_vec") and c.args.len == 2) {
+                        const v = (try self.emitExpr(c.args[0].value)) orelse return null;
+                        const s = (try self.emitExpr(c.args[1].value)) orelse return null;
+                        const res = self.allocId();
+                        try self.emitInst(&self.func_body, OpVectorTimesScalar, &.{ v.type_id, res, v.id, s.id });
+                        return .{ .id = res, .type_id = v.type_id, .is_float = true };
+                    }
+
                     const vec_info: ?struct { tid: u32, n: usize, is_mat: bool } =
                         if (std.mem.eql(u8, name, "vec2")) .{ .tid = self.t_vec2, .n = 2, .is_mat = false }
                         else if (std.mem.eql(u8, name, "vec3")) .{ .tid = self.t_vec3, .n = 3, .is_mat = false }
@@ -434,11 +549,14 @@ pub const SpirvEmitter = struct {
         try words.append(self.allocator, 0); // schema
 
         try words.appendSlice(self.allocator, self.capabilities.items);
+        try words.appendSlice(self.allocator, self.ext_imports.items);
         try words.appendSlice(self.allocator, self.memory_model.items);
         try words.appendSlice(self.allocator, self.entry_points.items);
         try words.appendSlice(self.allocator, self.exec_modes.items);
         try words.appendSlice(self.allocator, self.debug_names.items);
+        try words.appendSlice(self.allocator, self.decorations.items);
         try words.appendSlice(self.allocator, self.types_consts.items);
+        try words.appendSlice(self.allocator, self.globals.items);
         try words.appendSlice(self.allocator, self.func_body.items);
 
         var bytes = try self.allocator.alloc(u8, words.items.len * 4);
@@ -458,6 +576,11 @@ pub fn compileToSpirv(
 ) ![]u8 {
     var em = SpirvEmitter.init(allocator);
     try em.emitInst(&em.capabilities, OpCapability, &.{1}); // Capability Shader
+    em.glsl_ext_id = em.allocId();
+    var ext_ops: std.ArrayListUnmanaged(u32) = .empty;
+    try ext_ops.append(allocator, em.glsl_ext_id);
+    try em.appendString(&ext_ops, "GLSL.std.450");
+    try em.emitInst(&em.ext_imports, OpExtInstImport, ext_ops.items);
     try em.emitInst(&em.memory_model, OpMemoryModel, &.{ 0, 1 }); // Logical, GLSL450
     try em.initCoreTypes();
 
