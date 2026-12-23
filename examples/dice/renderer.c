@@ -1,6 +1,9 @@
 #define _GNU_SOURCE
 #include <math.h>
 #include <poll.h>
+#include <pthread.h>
+#include <pulse/error.h>
+#include <pulse/simple.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -144,9 +147,169 @@ static void dice_reset(void) {
     g_dice.settle_timer = 0.0f;
 }
 
+// ---- Procedural modal-synthesis dice audio engine (48 kHz mono) ----
+#define AUDIO_SR 48000
+#define AUDIO_CHUNK 256
+#define MAX_VOICES 8
+
+typedef struct {
+    bool active;
+    float age;
+    float gain;
+    float f_die[4];
+    float d_die[4];
+    float f_tbl[2];
+    float d_tbl[2];
+    float phase[6];
+    float click_env;
+    float bp_prev;
+} ImpactVoice;
+
+static pthread_mutex_t g_audio_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t g_audio_thread;
+static bool g_audio_started = false;
+static volatile bool g_audio_quit = false;
+static volatile bool g_audio_muted = true;   // Off / muted by default
+static volatile float g_audio_volume = 0.70f;
+static volatile float g_roll_energy = 0.0f;
+static float g_whoosh_env = 0.0f;
+static float g_whoosh_lp = 0.0f;
+static float g_scrape_lp = 0.0f;
+static uint32_t g_audio_rng = 0x9E3779B9u;
+static uint64_t g_last_impact_ns = 0;
+static ImpactVoice g_voices[MAX_VOICES];
+
+static float audio_noise(void) {
+    uint32_t x = g_audio_rng;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    g_audio_rng = x;
+    return ((float)(x & 0xFFFFu) / 32767.5f) - 1.0f;
+}
+
+static void audio_trigger_impact(float speed, uint64_t now) {
+    if (now - g_last_impact_ns < 20000000ull) return; // 20 ms rate limit
+    float gain = fminf(fmaxf((speed - 0.14f) / 6.5f, 0.0f), 1.0f);
+    if (gain < 0.025f) return;
+    g_last_impact_ns = now;
+
+    pthread_mutex_lock(&g_audio_mu);
+    int slot = 0;
+    float oldest = -1.0f;
+    for (int i = 0; i < MAX_VOICES; i++) {
+        if (!g_voices[i].active) { slot = i; break; }
+        if (g_voices[i].age > oldest) { oldest = g_voices[i].age; slot = i; }
+    }
+    ImpactVoice *v = &g_voices[slot];
+    memset(v, 0, sizeof(*v));
+    v->active = true;
+    v->gain = gain;
+    float j = 0.90f + 0.22f * ((audio_noise() + 1.0f) * 0.5f);
+    // Hard resin/ivory die modal resonances
+    v->f_die[0] = 1140.0f * j; v->d_die[0] = 52.0f;
+    v->f_die[1] = 2390.0f * j; v->d_die[1] = 85.0f;
+    v->f_die[2] = 3920.0f * j; v->d_die[2] = 140.0f;
+    v->f_die[3] = 5810.0f * j; v->d_die[3] = 210.0f;
+    // Dense matte slate/wood table thud modes
+    float tj = 0.94f + 0.12f * ((audio_noise() + 1.0f) * 0.5f);
+    v->f_tbl[0] = 148.0f * tj; v->d_tbl[0] = 34.0f;
+    v->f_tbl[1] = 322.0f * tj; v->d_tbl[1] = 58.0f;
+    v->click_env = 1.0f;
+    pthread_mutex_unlock(&g_audio_mu);
+}
+
+static void audio_trigger_throw(void) {
+    pthread_mutex_lock(&g_audio_mu);
+    g_whoosh_env = 1.0f;
+    pthread_mutex_unlock(&g_audio_mu);
+}
+
+static void *audio_thread_fn(void *arg) {
+    (void)arg;
+    pa_sample_spec ss = { .format = PA_SAMPLE_S16LE, .rate = AUDIO_SR, .channels = 1 };
+    pa_buffer_attr attr = {
+        .maxlength = AUDIO_CHUNK * 4 * sizeof(int16_t),
+        .tlength = AUDIO_CHUNK * 2 * sizeof(int16_t),
+        .prebuf = (uint32_t)-1, .minreq = (uint32_t)-1, .fragsize = (uint32_t)-1,
+    };
+    int err = 0;
+    pa_simple *pa = pa_simple_new(NULL, "Hashed Dice", PA_STREAM_PLAYBACK, NULL, "dice", &ss, NULL, &attr, &err);
+    if (!pa) return NULL;
+
+    int16_t buf[AUDIO_CHUNK];
+    float master = 0.0f;
+    const float inv_sr = 1.0f / (float)AUDIO_SR;
+    const float two_pi = 6.2831853f;
+
+    while (!g_audio_quit) {
+        float target = g_audio_muted ? 0.0f : g_audio_volume;
+        float roll_e = g_roll_energy;
+
+        pthread_mutex_lock(&g_audio_mu);
+        for (int s = 0; s < AUDIO_CHUNK; s++) {
+            master += (target - master) * 0.004f; // smooth anti-pop ramp
+            float out = 0.0f;
+
+            for (int i = 0; i < MAX_VOICES; i++) {
+                ImpactVoice *v = &g_voices[i];
+                if (!v->active) continue;
+                float sample = 0.0f;
+                for (int m = 0; m < 4; m++) {
+                    v->phase[m] += two_pi * v->f_die[m] * inv_sr;
+                    float amp = expf(-v->d_die[m] * v->age) * (m == 0 ? 0.34f : (m == 1 ? 0.24f : (m == 2 ? 0.14f : 0.08f)));
+                    sample += sinf(v->phase[m]) * amp;
+                }
+                for (int m = 0; m < 2; m++) {
+                    v->phase[4 + m] += two_pi * v->f_tbl[m] * inv_sr;
+                    float amp = expf(-v->d_tbl[m] * v->age) * (m == 0 ? 0.42f : 0.20f);
+                    sample += sinf(v->phase[4 + m]) * amp;
+                }
+                // Crisp 1.5 ms filtered-noise contact clack
+                if (v->click_env > 0.001f) {
+                    float n = audio_noise();
+                    float hp = n - v->bp_prev * 0.65f;
+                    v->bp_prev = n;
+                    sample += hp * v->click_env * 0.65f;
+                    v->click_env *= 0.962f;
+                }
+                out += sample * v->gain;
+                v->age += inv_sr;
+                if (v->age > 0.26f) v->active = false;
+            }
+
+            // Soft throw air whoosh
+            if (g_whoosh_env > 0.001f) {
+                float n = audio_noise();
+                g_whoosh_lp += (n - g_whoosh_lp) * 0.09f;
+                out += g_whoosh_lp * g_whoosh_env * 0.12f;
+                g_whoosh_env *= 0.99945f;
+            }
+
+            // Subtle rolling/sliding scrape noise while in contact
+            if (roll_e > 0.005f) {
+                float n = audio_noise();
+                g_scrape_lp += (n - g_scrape_lp) * 0.18f;
+                out += (n - g_scrape_lp) * roll_e * 0.045f;
+            }
+
+            // Soft limiter + master volume
+            float x = out * master * 0.92f;
+            if (x > 0.98f) x = 0.98f;
+            else if (x < -0.98f) x = -0.98f;
+            buf[s] = (int16_t)(x * 32767.0f);
+        }
+        pthread_mutex_unlock(&g_audio_mu);
+
+        if (pa_simple_write(pa, buf, sizeof(buf), &err) < 0) break;
+    }
+
+    pa_simple_free(pa);
+    return NULL;
+}
+
 static void dice_throw(void) {
     if (g_dice.state != STATE_READY) return;
     g_dice.state = STATE_ROLLING;
+    audio_trigger_throw();
     // Spawn behind the camera (camera is at z=6.2, y=3.1) so the die flies in from out of view
     g_dice.pos = (Vec3){ rand_range(-1.3f, 1.3f), rand_range(2.6f, 3.3f), rand_range(6.8f, 7.6f) };
     g_dice.vel = (Vec3){
@@ -158,6 +321,8 @@ static void dice_throw(void) {
     g_dice.ang_vel = (Vec3){ rand_range(-14.0f, 14.0f), rand_range(-11.0f, 11.0f), rand_range(-14.0f, 14.0f) };
     g_dice.settle_timer = 0.0f;
 }
+
+static uint64_t now_ns(void);
 
 static void dice_step(float dt) {
     if (g_dice.state != STATE_ROLLING) return;
@@ -185,6 +350,8 @@ static void dice_step(float dt) {
 
         float max_pen = 0.0f;
         int contacts = 0;
+        float max_impact_v = 0.0f;
+        float max_slide_v = 0.0f;
         for (int i = 0; i < 8; i++) {
             Vec3 r = q_rot(g_dice.rot, corners[i]);
             float wy = g_dice.pos.y + r.y;
@@ -193,7 +360,10 @@ static void dice_step(float dt) {
                 if (pen > max_pen) max_pen = pen;
                 contacts++;
                 Vec3 v_pt = v3_add(g_dice.vel, v3_cross(g_dice.ang_vel, r));
+                float slide_s = sqrtf(v_pt.x * v_pt.x + v_pt.z * v_pt.z);
+                if (slide_s > max_slide_v) max_slide_v = slide_s;
                 if (v_pt.y < 0.0f) {
+                    if (-v_pt.y > max_impact_v) max_impact_v = -v_pt.y;
                     Vec3 n = { 0, 1, 0 };
                     Vec3 rn = v3_cross(r, n);
                     float denom = inv_mass + v3_dot(rn, rn) * inv_inertia;
@@ -219,6 +389,8 @@ static void dice_step(float dt) {
                 }
             }
         }
+        if (max_impact_v > 0.14f) audio_trigger_impact(max_impact_v, now_ns());
+        g_roll_energy = (contacts > 0) ? fminf(max_slide_v / 3.5f, 1.0f) : 0.0f;
         if (max_pen > 0.0f) g_dice.pos.y += max_pen * 0.85f;
         float lin_damp = (contacts > 0) ? 0.992f : 0.9992f;
         float ang_damp = (contacts > 0) ? 0.988f : 0.9990f;
@@ -237,6 +409,7 @@ static void dice_step(float dt) {
         if (g_dice.settle_timer > 0.35f) {
             g_dice.vel = (Vec3){ 0, 0, 0 };
             g_dice.ang_vel = (Vec3){ 0, 0, 0 };
+            g_roll_energy = 0.0f;
             g_dice.state = STATE_SETTLED;
         }
     } else {
@@ -260,6 +433,18 @@ static bool g_resized = false;
 static uint32_t g_width = 1280, g_height = 720;
 static double g_pointer_x = 0.0, g_pointer_y = 0.0;
 static bool g_rtx = false;
+static bool g_audio_dragging_vol = false;
+
+static void set_volume_from_x(double px) {
+    double aud_x = (double)g_width - 136.0;
+    double bar_start = aud_x + 38.0;
+    double bar_span = 60.0; // 5 bars spanning ~60 px
+    float v = (float)((px - bar_start) / bar_span);
+    if (v < 0.0f) v = 0.0f;
+    if (v > 1.0f) v = 1.0f;
+    g_audio_volume = v;
+    g_audio_muted = (v < 0.02f);
+}
 
 static void xdg_wm_base_ping(void *data, struct xdg_wm_base *wm, uint32_t serial) {
     (void)data; xdg_wm_base_pong(wm, serial);
@@ -297,16 +482,31 @@ static void pointer_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t
     (void)d; (void)p; (void)t;
     g_pointer_x = wl_fixed_to_double(sx);
     g_pointer_y = wl_fixed_to_double(sy);
+    if (g_audio_dragging_vol) set_volume_from_x(g_pointer_x);
 }
 static void pointer_button(void *d, struct wl_pointer *p, uint32_t s, uint32_t t, uint32_t button, uint32_t state) {
     (void)d; (void)p; (void)s; (void)t;
+    if (button == 0x110 && state == WL_POINTER_BUTTON_STATE_RELEASED) {
+        g_audio_dragging_vol = false;
+        return;
+    }
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
         if (button == 0x110) { // BTN_LEFT
             double btn_x = (double)g_width - 136.0;
-            double btn_y = 54.0;
+            // 1. RTX toggle button
             if (g_pointer_x >= btn_x && g_pointer_x <= btn_x + 112.0 &&
-                g_pointer_y >= btn_y && g_pointer_y <= btn_y + 26.0) {
+                g_pointer_y >= 54.0 && g_pointer_y <= 80.0) {
                 g_rtx = !g_rtx;
+            // 2. Audio speaker icon (mute / unmute)
+            } else if (g_pointer_x >= btn_x && g_pointer_x <= btn_x + 34.0 &&
+                       g_pointer_y >= 88.0 && g_pointer_y <= 114.0) {
+                g_audio_muted = !g_audio_muted;
+                if (!g_audio_muted && g_audio_volume < 0.05f) g_audio_volume = 0.50f;
+            // 3. Audio volume bars (click or drag)
+            } else if (g_pointer_x > btn_x + 34.0 && g_pointer_x <= btn_x + 112.0 &&
+                       g_pointer_y >= 88.0 && g_pointer_y <= 114.0) {
+                g_audio_dragging_vol = true;
+                set_volume_from_x(g_pointer_x);
             } else {
                 dice_throw();
             }
@@ -802,6 +1002,10 @@ int hashed_dice_run(void) {
     float g_fps = 0.0f;
     Mat4 view = mat4_lookat((Vec3){ 0.0f, 3.1f, 6.2f }, (Vec3){ 0.0f, 0.55f, 0.0f }, (Vec3){ 0.0f, 1.0f, 0.0f });
 
+    // Start procedural audio thread (muted by default)
+    g_audio_quit = false;
+    g_audio_started = (pthread_create(&g_audio_thread, NULL, audio_thread_fn, NULL) == 0);
+
     while (g_running) {
         wl_display_dispatch_pending(g_dpy);
         wl_display_flush(g_dpy);
@@ -968,9 +1172,12 @@ int hashed_dice_run(void) {
             }
         }
 
-        // 4. Two-line bitmap HUD text overlay + FPS counter + RTX toggle button
+        // 4. Two-line bitmap HUD text overlay + FPS counter + RTX toggle button + Audio speaker/volume
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hud_pipe);
-        float hud_push[4] = { (float)extent.width, (float)extent.height, g_fps, g_rtx ? 1.0f : 0.0f };
+        float hud_push[8] = {
+            (float)extent.width, (float)extent.height, g_fps, g_rtx ? 1.0f : 0.0f,
+            g_audio_muted ? 1.0f : 0.0f, g_audio_volume, 0.0f, 0.0f,
+        };
         vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(hud_push), hud_push);
         vkCmdDraw(cmd, 3, 1, 0, 0);
 
@@ -995,6 +1202,10 @@ int hashed_dice_run(void) {
         if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR) g_resized = true;
     }
 
+    if (g_audio_started) {
+        g_audio_quit = true;
+        pthread_join(g_audio_thread, NULL);
+    }
     vkDeviceWaitIdle(dev);
     vkDestroySemaphore(dev, img_avail, NULL);
     for (uint32_t i = 0; i < sc_count; i++) vkDestroySemaphore(dev, render_done[i], NULL);
