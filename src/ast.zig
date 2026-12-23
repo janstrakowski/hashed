@@ -150,7 +150,13 @@ pub const Expr = union(enum) {
     escape: Jump,
 };
 
+pub const LibDirective = struct {
+    spec: []const u8,
+};
+
 pub const Program = struct {
+    links: []const LibDirective = &.{},
+    includes: []const LibDirective = &.{},
     build_blocks: []const *Expr,
     exprs: []const *Expr,
 };

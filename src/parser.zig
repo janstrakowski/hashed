@@ -72,12 +72,25 @@ pub const Parser = struct {
     }
 
     pub fn parseProgram(self: *Parser) ParseError!ast.Program {
+        var links: std.ArrayListUnmanaged(ast.LibDirective) = .empty;
+        var includes: std.ArrayListUnmanaged(ast.LibDirective) = .empty;
         var build_blocks: std.ArrayListUnmanaged(*ast.Expr) = .empty;
         var exprs: std.ArrayListUnmanaged(*ast.Expr) = .empty;
 
         while (self.peek().tag != .eof) {
             if (self.peek().tag == .semicolon) {
                 _ = self.advance();
+                continue;
+            }
+            if (self.peek().tag == .kw_link or self.peek().tag == .kw_include) {
+                const is_link = self.advance().tag == .kw_link;
+                const spec = try self.parseLibSpec();
+                if (is_link) {
+                    try links.append(self.allocator, .{ .spec = spec });
+                } else {
+                    try includes.append(self.allocator, .{ .spec = spec });
+                }
+                if (self.peek().tag == .semicolon) _ = self.advance();
                 continue;
             }
             if (self.peek().tag == .kw_build) {
@@ -92,9 +105,40 @@ pub const Parser = struct {
         }
 
         return .{
+            .links = try links.toOwnedSlice(self.allocator),
+            .includes = try includes.toOwnedSlice(self.allocator),
             .build_blocks = try build_blocks.toOwnedSlice(self.allocator),
             .exprs = try exprs.toOwnedSlice(self.allocator),
         };
+    }
+
+    fn parseLibSpec(self: *Parser) ParseError![]const u8 {
+        const tok = self.peek();
+        if (tok.tag == .string_start) {
+            _ = self.advance();
+            var buf: std.ArrayListUnmanaged(u8) = .empty;
+            while (true) {
+                const t = self.peek();
+                switch (t.tag) {
+                    .string_chunk => {
+                        _ = self.advance();
+                        const chunk = try lexer.unescapeStringChunk(self.allocator, t.slice(self.source));
+                        try buf.appendSlice(self.allocator, chunk);
+                    },
+                    .string_end => {
+                        _ = self.advance();
+                        break;
+                    },
+                    else => return self.fail("expected string literal in link/include directive", error.UnexpectedToken),
+                }
+            }
+            return try buf.toOwnedSlice(self.allocator);
+        }
+        if (tok.tag == .ident) {
+            _ = self.advance();
+            return tok.slice(self.source);
+        }
+        return self.fail("expected library name or string after link/include", error.UnexpectedToken);
     }
 
     fn parseBuildBlock(self: *Parser) ParseError!*ast.Expr {
@@ -1068,4 +1112,25 @@ test "parse higher-order type expressions: ! expr and type proc calls" {
     try std.testing.expectEqualStrings("List(int)", prog.exprs[1].var_decl.type_name.?);
     try std.testing.expectEqualStrings("! List(string)", prog.exprs[2].var_decl.type_name.?);
     try std.testing.expectEqualStrings("Map(string, int)", prog.exprs[3].var_decl.type_name.?);
+}
+
+test "parse top-level link and include file constructs" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const src =
+        \\link "libcrypto.so.3";
+        \\include "libfoo.a";
+        \\const x = 1;
+    ;
+    const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
+    var parser = Parser.init(alloc, src, tokens);
+    const prog = try parser.parseProgram();
+
+    try std.testing.expectEqual(@as(usize, 1), prog.links.len);
+    try std.testing.expectEqualStrings("libcrypto.so.3", prog.links[0].spec);
+    try std.testing.expectEqual(@as(usize, 1), prog.includes.len);
+    try std.testing.expectEqualStrings("libfoo.a", prog.includes[0].spec);
+    try std.testing.expectEqual(@as(usize, 1), prog.exprs.len);
 }
