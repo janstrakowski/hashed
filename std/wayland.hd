@@ -1,0 +1,52 @@
+// Wayland client bindings for Hashed (Linux amd64).
+// Links directly against libwayland-client.so.0 using Hashed's `link` construct.
+
+link "libwayland-client.so.0";
+
+const BTN_LEFT = 0x110;
+const BTN_RIGHT = 0x111;
+const WL_POINTER_BUTTON_STATE_RELEASED = 0;
+const WL_POINTER_BUTTON_STATE_PRESSED = 1;
+const WL_MARSHAL_FLAG_DESTROY = 1;
+
+const wl_lib = dynlib_open("libwayland-client.so.0");
+
+// Core client entry points
+const wl_display_connect = dynlib_sym(wl_lib, "wl_display_connect");
+const wl_display_disconnect = dynlib_sym(wl_lib, "wl_display_disconnect");
+const wl_display_roundtrip = dynlib_sym(wl_lib, "wl_display_roundtrip");
+const wl_display_dispatch_pending = dynlib_sym(wl_lib, "wl_display_dispatch_pending");
+const wl_display_flush = dynlib_sym(wl_lib, "wl_display_flush");
+const wl_display_prepare_read = dynlib_sym(wl_lib, "wl_display_prepare_read");
+const wl_display_read_events = dynlib_sym(wl_lib, "wl_display_read_events");
+const wl_proxy_marshal_flags = dynlib_sym(wl_lib, "wl_proxy_marshal_flags");
+const wl_proxy_add_listener = dynlib_sym(wl_lib, "wl_proxy_add_listener");
+const wl_proxy_destroy = dynlib_sym(wl_lib, "wl_proxy_destroy");
+const wl_proxy_get_version = dynlib_sym(wl_lib, "wl_proxy_get_version");
+
+// Core Wayland interface pointers
+const wl_registry_interface = dynlib_sym(wl_lib, "wl_registry_interface");
+const wl_compositor_interface = dynlib_sym(wl_lib, "wl_compositor_interface");
+const wl_surface_interface = dynlib_sym(wl_lib, "wl_surface_interface");
+const wl_seat_interface = dynlib_sym(wl_lib, "wl_seat_interface");
+const wl_pointer_interface = dynlib_sym(wl_lib, "wl_pointer_interface");
+
+proc display_connect() -> int {
+    return dynlib_call(wl_display_connect, 0);
+}
+
+proc display_disconnect(display: int) {
+    return dynlib_call(wl_display_disconnect, display);
+}
+
+proc display_roundtrip(display: int) -> int {
+    return dynlib_call(wl_display_roundtrip, display);
+}
+
+proc display_dispatch_pending(display: int) -> int {
+    return dynlib_call(wl_display_dispatch_pending, display);
+}
+
+proc display_flush(display: int) -> int {
+    return dynlib_call(wl_display_flush, display);
+}

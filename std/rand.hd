@@ -1,0 +1,15 @@
+// Cryptographic randomness via Linux amd64 SYS_getrandom (318).
+
+const SYS_GETRANDOM = 318;
+
+proc rand_u64() -> int {
+    const buf = alloc_buf(8);
+    syscall(SYS_GETRANDOM, buf, 8, 0);
+    return read_u64(buf);
+}
+
+proc rand_f32() -> float {
+    // Map lower 24 bits into [0.0, 1.0)
+    const bits = rand_u64() and 0xFFFFFF;
+    return bits / 16777216.0;
+}
