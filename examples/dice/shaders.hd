@@ -330,8 +330,45 @@ proc hud_frag() {
     const chr = select(cir == 7, select(rtx_on, 32, 70), cr6); // ' ' / F
     const a_rtx = hud_pixel(glyph_row(chr, lyr), pxr, lxr, lyr, cir, 8);
 
+    // Clickable Audio widget (top-right, below RTX): Speaker icon + 5 ascending volume bars
+    const audio = push_vec4(16);
+    const is_muted = audio.x > 0.5;
+    const vol = clamp(audio.y, 0.0, 1.0);
+    const aud_x = btn_x;
+    const aud_y = 88.0;
+    const aud_w = 112.0;
+    const aud_h = 26.0;
+    const in_aud = (fx >= aud_x) and (fx <= aud_x + aud_w) and (fy >= aud_y) and (fy <= aud_y + aud_h);
+    const in_aud_border = in_aud and ((fx < aud_x + 1.5) or (fx > aud_x + aud_w - 1.5) or (fy < aud_y + 1.5) or (fy > aud_y + aud_h - 1.5));
+
+    // Speaker icon in local coords sx in [0..22], sy in [0..16]
+    const sx = fx - (aud_x + 8.0);
+    const sy = fy - (aud_y + 5.0);
+    const in_spk_box = (sx >= 1.0) and (sx <= 5.5) and (sy >= 5.0) and (sy <= 11.0);
+    const cone_half = 3.0 + (sx - 5.5) * 1.15;
+    const in_spk_cone = (sx >= 5.5) and (sx <= 10.5) and (abs(sy - 8.0) <= cone_half);
+    const spk_body = in_spk_box or in_spk_cone;
+
+    // Unmuted sound wave arcs (scaled by volume) vs Muted 'X'
+    const wave_d = length(vec2(sx - 10.5, sy - 8.0));
+    const wave_fwd = sx >= 12.2;
+    const wave1 = wave_fwd and (not is_muted) and (vol > 0.05) and (abs(wave_d - 3.6) < 0.85) and (abs(sy - 8.0) < 3.5);
+    const wave2 = wave_fwd and (not is_muted) and (vol > 0.45) and (abs(wave_d - 6.6) < 0.85) and (abs(sy - 8.0) < 5.5);
+    const mute_box = (sx >= 13.0) and (sx <= 19.0) and (sy >= 5.0) and (sy <= 11.0);
+    const mute_x = is_muted and mute_box and ((abs((sx - 16.0) - (sy - 8.0)) < 0.95) or (abs((sx - 16.0) + (sy - 8.0)) < 0.95));
+
+    // 5 ascending clickable volume bars: x starts at aud_x + 38, pitch 13px, width 8px
+    const bx = fx - (aud_x + 38.0);
+    const by_bot = (aud_y + 21.0) - fy; // height above bar baseline
+    const bi = to_int(floor(bx / 13.0));
+    const b_local = bx - to_float(bi) * 13.0;
+    const bar_h = 5.0 + to_float(bi) * 3.0; // 5, 8, 11, 14, 17 px
+    const in_bar = (bi >= 0) and (bi < 5) and (b_local >= 0.0) and (b_local <= 8.0) and (by_bot >= 0.0) and (by_bot <= bar_h);
+    const bar_lit = (not is_muted) and (vol >= (to_float(bi) + 0.15) * 0.2);
+
     const text_a = max(max(a1, a2), max(a3, a_rtx));
-    const any_draw = (text_a > 0.1) or in_btn;
+    const icon_on = spk_body or wave1 or wave2 or mute_x;
+    const any_draw = (text_a > 0.1) or in_btn or in_aud;
     if not any_draw {
         discard_frag();
     };
@@ -342,9 +379,22 @@ proc hud_frag() {
     const btn_bd_on = vec3(0.32, 0.90, 0.56);
     const btn_bd_off = vec3(0.45, 0.48, 0.56);
     const btn_bd = select(rtx_on, btn_bd_on, btn_bd_off);
-    const panel_col = select(in_border, btn_bd, btn_bg);
-    const panel_a = select(in_border, 0.95, 0.72);
+    const rtx_panel_col = select(in_border, btn_bd, btn_bg);
+    const rtx_panel_a = select(in_border, 0.95, 0.72);
+
+    // Audio pill colors
+    const aud_bg = select(is_muted, vec3(0.13, 0.10, 0.11), vec3(0.09, 0.13, 0.17));
+    const aud_bd = select(is_muted, vec3(0.55, 0.34, 0.36), vec3(0.38, 0.68, 0.92));
+    const spk_col = select(mute_x, vec3(0.95, 0.36, 0.36), select(is_muted, vec3(0.62, 0.64, 0.68), vec3(0.88, 0.94, 1.0)));
+    const bar_col = select(bar_lit, vec3(0.42, 0.80, 1.0), vec3(0.24, 0.27, 0.32));
+    const aud_base = select(in_aud_border, aud_bd, aud_bg);
+    const aud_mid = select(in_bar, bar_col, aud_base);
+    const aud_col = select(icon_on, spk_col, aud_mid);
+    const aud_a = select(icon_on or in_bar or in_aud_border, 0.95, 0.72);
+
     const text_col = select(rtx_on and in_btn, vec3(0.86, 1.0, 0.92), vec3(0.86, 0.89, 0.94));
+    const panel_col = select(in_aud, aud_col, rtx_panel_col);
+    const panel_a = select(in_aud, aud_a, rtx_panel_a);
 
     const out_rgb = select(text_a > 0.1, text_col, panel_col);
     const out_a = select(text_a > 0.1, text_a * 0.95, panel_a);
