@@ -2026,7 +2026,7 @@ fn appendSLEB128(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator
 
 fn emitModuleRecursive(emitter: *Emitter, allocator: std.mem.Allocator, mod: *const module.Module) !void {
     for (mod.children) |child| {
-        if (!child.module.is_c) {
+        if (!child.module.is_c and !std.mem.eql(u8, child.name, "shaders")) {
             try emitModuleRecursive(emitter, allocator, child.module);
         }
     }
