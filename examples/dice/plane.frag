@@ -3,7 +3,7 @@
 layout(push_constant) uniform Push {
     mat4 mvp;
     mat4 model;
-    vec4 params; // x = die_x, y = die_y, z = die_z
+    vec4 params; // x = die_x, y = die_y, z = die_z, w = die_visible (0 or 1)
 } pc;
 
 layout(location = 0) in vec3 vWorldPos;
@@ -26,26 +26,32 @@ void main() {
     float atten = 1.0 / (1.0 + 0.06 * dist * dist);
     float light_int = cone * atten * 3.0;
 
-    // Soft contact shadow directly under the die
-    vec2 dd = vWorldPos.xz - pc.params.xz;
-    float h = max(pc.params.y - 0.5, 0.0);
-    float shadow_r = 0.62 + h * 0.28;
-    float shadow = mix(1.0, smoothstep(0.25, shadow_r, length(dd)), clamp(1.0 - h * 0.20, 0.0, 1.0));
-    shadow = mix(0.18, 1.0, shadow);
+    // Soft contact shadow directly under the die (only when die is visible)
+    float shadow = 1.0;
+    if (pc.params.w > 0.5) {
+        vec2 dd = vWorldPos.xz - pc.params.xz;
+        float h = max(pc.params.y - 0.5, 0.0);
+        float shadow_r = 0.62 + h * 0.28;
+        float s = mix(1.0, smoothstep(0.22, shadow_r, length(dd)), clamp(1.0 - h * 0.16, 0.0, 1.0));
+        shadow = mix(0.16, 1.0, s);
+    }
 
     // Subtle matte black grain so the plane reads as dark matte (not mirror-glossy)
-    float grain = fract(sin(dot(floor(vWorldPos.xz * 120.0), vec2(12.9898, 78.233))) * 43758.5453);
-    vec3 albedo = vec3(0.032, 0.033, 0.038) + (grain - 0.5) * 0.004;
+    float grain = fract(sin(dot(floor(vWorldPos.xz * 180.0), vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 albedo = vec3(0.032, 0.033, 0.038) + (grain - 0.5) * 0.003;
+
+    // Fade plane seamlessly into dark room in the distance
+    float edge_fade = 1.0 - smoothstep(10.0, 28.0, length(vWorldPos.xz));
 
     float ndl = max(dot(N, L), 0.0);
     // Broad soft matte specular sheen
-    float spec = pow(max(dot(N, H), 0.0), 10.0) * 0.14;
+    float spec = pow(max(dot(N, H), 0.0), 12.0) * 0.16;
     vec3 spot_col = vec3(1.0, 0.96, 0.90);
 
-    vec3 color = albedo * vec3(0.02, 0.02, 0.03) + (albedo * ndl + spot_col * spec * 0.35) * spot_col * light_int * shadow;
+    vec3 color = albedo * vec3(0.015, 0.015, 0.022) + (albedo * ndl + spot_col * spec * 0.35) * spot_col * light_int * shadow * edge_fade;
     color = color / (color + vec3(1.0));
     color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
 
     // Plane alpha slightly below 1 so the planar mirrored die shows subtly through the matte finish
-    outColor = vec4(color, 0.84);
+    outColor = vec4(color, 0.80);
 }

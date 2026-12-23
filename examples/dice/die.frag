@@ -15,7 +15,8 @@ layout(location = 0) out vec4 outColor;
 
 float pip_circle(vec2 uv, vec2 c, float r) {
     float d = length(uv - c);
-    return 1.0 - smoothstep(r - 0.025, r + 0.025, d);
+    float aa = max(fwidth(d) * 1.25, 0.004);
+    return 1.0 - smoothstep(r - aa, r + aa, d);
 }
 
 float pip_mask(int face, vec2 uv) {
@@ -66,7 +67,7 @@ void main() {
     }
 
     // Only draw pips on flat faces (not rounded bevels)
-    float bevel_mask = smoothstep(0.86, 0.96, face_flat);
+    float bevel_mask = smoothstep(0.88, 0.96, face_flat);
     float pip = pip_mask(face, uv) * bevel_mask;
 
     // Ivory die body with recessed dark pips (red center pip for 1 looks classic)

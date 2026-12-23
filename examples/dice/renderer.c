@@ -147,10 +147,15 @@ static void dice_reset(void) {
 static void dice_throw(void) {
     if (g_dice.state != STATE_READY) return;
     g_dice.state = STATE_ROLLING;
-    g_dice.pos = (Vec3){ rand_range(-0.9f, 0.9f), rand_range(2.8f, 3.6f), rand_range(-0.6f, 0.6f) };
-    g_dice.vel = (Vec3){ -g_dice.pos.x * 1.15f + rand_range(-0.6f, 0.6f), rand_range(-1.2f, 0.4f), -g_dice.pos.z * 1.0f + rand_range(-0.5f, 0.5f) };
+    // Spawn behind the camera (camera is at z=6.2, y=3.1) so the die flies in from out of view
+    g_dice.pos = (Vec3){ rand_range(-1.3f, 1.3f), rand_range(2.6f, 3.3f), rand_range(6.8f, 7.6f) };
+    g_dice.vel = (Vec3){
+        -g_dice.pos.x * 0.45f + rand_range(-0.6f, 0.6f),
+        rand_range(0.8f, 1.8f),
+        rand_range(-7.6f, -5.8f),
+    };
     g_dice.rot = rand_quat();
-    g_dice.ang_vel = (Vec3){ rand_range(-12.0f, 12.0f), rand_range(-10.0f, 10.0f), rand_range(-12.0f, 12.0f) };
+    g_dice.ang_vel = (Vec3){ rand_range(-14.0f, 14.0f), rand_range(-11.0f, 11.0f), rand_range(-14.0f, 14.0f) };
     g_dice.settle_timer = 0.0f;
 }
 
@@ -251,6 +256,7 @@ static struct xdg_surface *g_xdg_surface = NULL;
 static struct xdg_toplevel *g_xdg_toplevel = NULL;
 static bool g_running = true;
 static bool g_configured = false;
+static bool g_resized = false;
 static uint32_t g_width = 1280, g_height = 720;
 
 static void xdg_wm_base_ping(void *data, struct xdg_wm_base *wm, uint32_t serial) {
@@ -265,7 +271,11 @@ static const struct xdg_surface_listener g_xdg_surface_listener = { .configure =
 
 static void xdg_toplevel_configure(void *data, struct xdg_toplevel *tl, int32_t w, int32_t h, struct wl_array *states) {
     (void)data; (void)tl; (void)states;
-    if (w > 0 && h > 0) { g_width = (uint32_t)w; g_height = (uint32_t)h; }
+    if (w > 0 && h > 0 && ((uint32_t)w != g_width || (uint32_t)h != g_height)) {
+        g_width = (uint32_t)w;
+        g_height = (uint32_t)h;
+        g_resized = true;
+    }
 }
 static void xdg_toplevel_close(void *data, struct xdg_toplevel *tl) {
     (void)data; (void)tl; g_running = false;
@@ -334,7 +344,7 @@ static const struct wl_registry_listener g_registry_listener = {
 
 // ---- Rounded cube procedural mesh generator ----
 static void build_rounded_cube(Vertex **out_verts, uint32_t *out_vcount, uint32_t **out_inds, uint32_t *out_icount) {
-    const int N = 10;
+    const int N = 18;
     const float half = 0.5f;
     const float radius = 0.11f;
     const float inner = half - radius;
@@ -702,7 +712,7 @@ int hashed_dice_run(void) {
     create_buffer(dev, pd, die_ic * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, &die_ib, &die_im, die_inds);
     free(die_verts); free(die_inds);
 
-    const float ps = 10.0f;
+    const float ps = 32.0f;
     const Vertex plane_verts[4] = {
         { { -ps, 0, -ps }, { 0, 1, 0 } }, { { ps, 0, -ps }, { 0, 1, 0 } },
         { { -ps, 0,  ps }, { 0, 1, 0 } }, { { ps, 0,  ps }, { 0, 1, 0 } },
@@ -728,9 +738,10 @@ int hashed_dice_run(void) {
     vkCreateFence(dev, &fci, NULL, &fence);
 
     uint64_t prev = now_ns();
-    Mat4 proj = mat4_perspective(45.0f * (float)M_PI / 180.0f, (float)extent.width / (float)extent.height, 0.1f, 50.0f);
+    uint64_t fps_timer = prev;
+    uint32_t fps_frames = 0;
+    float g_fps = 0.0f;
     Mat4 view = mat4_lookat((Vec3){ 0.0f, 3.1f, 6.2f }, (Vec3){ 0.0f, 0.55f, 0.0f }, (Vec3){ 0.0f, 1.0f, 0.0f });
-    Mat4 vp = mat4_mul(proj, view);
 
     while (g_running) {
         wl_display_dispatch_pending(g_dpy);
@@ -744,17 +755,78 @@ int hashed_dice_run(void) {
         }
         if (!g_running) break;
 
+        if (g_resized) {
+            g_resized = false;
+            vkDeviceWaitIdle(dev);
+            for (uint32_t i = 0; i < sc_count; i++) {
+                vkDestroySemaphore(dev, render_done[i], NULL);
+                vkDestroyFramebuffer(dev, fbs[i], NULL);
+                vkDestroyImageView(dev, sc_views[i], NULL);
+            }
+            vkDestroyImageView(dev, depth_view, NULL);
+            vkDestroyImage(dev, depth_img, NULL);
+            vkFreeMemory(dev, depth_mem, NULL);
+            vkDestroySwapchainKHR(dev, swapchain, NULL);
+
+            vkGetPhysicalDeviceSurfaceCapabilitiesKHR(pd, vk_surface, &caps);
+            extent = (VkExtent2D){ g_width, g_height };
+            img_count = caps.minImageCount + 1;
+            if (caps.maxImageCount > 0 && img_count > caps.maxImageCount) img_count = caps.maxImageCount;
+            swci.imageExtent = extent;
+            swci.minImageCount = img_count;
+            swci.preTransform = caps.currentTransform;
+            vkCreateSwapchainKHR(dev, &swci, NULL, &swapchain);
+
+            sc_count = 0;
+            vkGetSwapchainImagesKHR(dev, swapchain, &sc_count, NULL);
+            vkGetSwapchainImagesKHR(dev, swapchain, &sc_count, sc_imgs);
+            for (uint32_t i = 0; i < sc_count; i++) {
+                VkImageViewCreateInfo ivci = {
+                    .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = sc_imgs[i],
+                    .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = sfmt.format,
+                    .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+                };
+                vkCreateImageView(dev, &ivci, NULL, &sc_views[i]);
+                vkCreateSemaphore(dev, &smci, NULL, &render_done[i]);
+            }
+            dimg_ci.extent = (VkExtent3D){ extent.width, extent.height, 1 };
+            vkCreateImage(dev, &dimg_ci, NULL, &depth_img);
+            vkGetImageMemoryRequirements(dev, depth_img, &dmr);
+            dmai.allocationSize = dmr.size;
+            dmai.memoryTypeIndex = find_mem_type(pd, dmr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            vkAllocateMemory(dev, &dmai, NULL, &depth_mem);
+            vkBindImageMemory(dev, depth_img, depth_mem, 0);
+            divci.image = depth_img;
+            vkCreateImageView(dev, &divci, NULL, &depth_view);
+            for (uint32_t i = 0; i < sc_count; i++) {
+                VkImageView fviews[2] = { sc_views[i], depth_view };
+                VkFramebufferCreateInfo fbci = { .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = rp, .attachmentCount = 2, .pAttachments = fviews, .width = extent.width, .height = extent.height, .layers = 1 };
+                vkCreateFramebuffer(dev, &fbci, NULL, &fbs[i]);
+            }
+        }
+
         uint64_t cur = now_ns();
         float dt = (float)(cur - prev) * 1e-9f;
         prev = cur;
         if (dt > 0.05f) dt = 0.05f;
+        fps_frames++;
+        if (cur - fps_timer >= 250000000ull) {
+            g_fps = (float)fps_frames / ((float)(cur - fps_timer) * 1e-9f);
+            fps_frames = 0;
+            fps_timer = cur;
+        }
         dice_step(dt);
+
+        Mat4 proj = mat4_perspective(45.0f * (float)M_PI / 180.0f, (float)extent.width / (float)extent.height, 0.1f, 80.0f);
+        Mat4 vp = mat4_mul(proj, view);
 
         vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX);
         vkResetFences(dev, 1, &fence);
 
         uint32_t img_idx = 0;
-        if (vkAcquireNextImageKHR(dev, swapchain, UINT64_MAX, img_avail, VK_NULL_HANDLE, &img_idx) != VK_SUCCESS) continue;
+        VkResult acq = vkAcquireNextImageKHR(dev, swapchain, UINT64_MAX, img_avail, VK_NULL_HANDLE, &img_idx);
+        if (acq == VK_ERROR_OUT_OF_DATE_KHR) { g_resized = true; continue; }
+        if (acq != VK_SUCCESS && acq != VK_SUBOPTIMAL_KHR) continue;
 
         vkResetCommandBuffer(cmd, 0);
         VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
@@ -777,40 +849,45 @@ int hashed_dice_run(void) {
         vkCmdSetScissor(cmd, 0, 1, &scis);
 
         VkDeviceSize off0 = 0;
+        bool die_visible = (g_dice.state != STATE_READY);
         Mat4 die_model = mat4_from_quat_pos(g_dice.rot, g_dice.pos);
         Mat4 mirror_y = mat4_ident();
         mirror_y.m[5] = -1.0f;
         Mat4 refl_model = mat4_mul(mirror_y, die_model);
 
         // 1. Planar mirrored-die reflection (under the matte black plane)
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, refl_pipe);
-        vkCmdBindVertexBuffers(cmd, 0, 1, &die_vb, &off0);
-        vkCmdBindIndexBuffer(cmd, die_ib, 0, VK_INDEX_TYPE_UINT32);
-        PushData pc_refl = { mat4_mul(vp, refl_model), refl_model, { 1.0f, 1.0f, 0.0f, 0.0f } };
-        vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc_refl), &pc_refl);
-        vkCmdDrawIndexed(cmd, die_ic, 1, 0, 0, 0);
+        if (die_visible) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, refl_pipe);
+            vkCmdBindVertexBuffers(cmd, 0, 1, &die_vb, &off0);
+            vkCmdBindIndexBuffer(cmd, die_ib, 0, VK_INDEX_TYPE_UINT32);
+            PushData pc_refl = { mat4_mul(vp, refl_model), refl_model, { 1.0f, 1.0f, 0.0f, 0.0f } };
+            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc_refl), &pc_refl);
+            vkCmdDrawIndexed(cmd, die_ic, 1, 0, 0, 0);
+        }
 
         // 2. Black matte slightly reflective plane with overhead spotlight + contact shadow
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, plane_pipe);
         vkCmdBindVertexBuffers(cmd, 0, 1, &plane_vb, &off0);
         vkCmdBindIndexBuffer(cmd, plane_ib, 0, VK_INDEX_TYPE_UINT32);
         Mat4 plane_model = mat4_ident();
-        PushData pc_plane = { mat4_mul(vp, plane_model), plane_model, { g_dice.pos.x, g_dice.pos.y, g_dice.pos.z, 0.0f } };
+        PushData pc_plane = { mat4_mul(vp, plane_model), plane_model, { g_dice.pos.x, g_dice.pos.y, g_dice.pos.z, die_visible ? 1.0f : 0.0f } };
         vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc_plane), &pc_plane);
         vkCmdDrawIndexed(cmd, 6, 1, 0, 0, 0);
 
         // 3. Rounded-corner 6-sided die
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, die_pipe);
-        vkCmdBindVertexBuffers(cmd, 0, 1, &die_vb, &off0);
-        vkCmdBindIndexBuffer(cmd, die_ib, 0, VK_INDEX_TYPE_UINT32);
-        PushData pc_die = { mat4_mul(vp, die_model), die_model, { 0.0f, 1.0f, 0.0f, 0.0f } };
-        vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc_die), &pc_die);
-        vkCmdDrawIndexed(cmd, die_ic, 1, 0, 0, 0);
+        if (die_visible) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, die_pipe);
+            vkCmdBindVertexBuffers(cmd, 0, 1, &die_vb, &off0);
+            vkCmdBindIndexBuffer(cmd, die_ib, 0, VK_INDEX_TYPE_UINT32);
+            PushData pc_die = { mat4_mul(vp, die_model), die_model, { 0.0f, 1.0f, 0.0f, 0.0f } };
+            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc_die), &pc_die);
+            vkCmdDrawIndexed(cmd, die_ic, 1, 0, 0, 0);
+        }
 
-        // 4. Two-line bitmap HUD text overlay
+        // 4. Two-line bitmap HUD text overlay + FPS counter (offset 0 matches HudPush)
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, hud_pipe);
-        PushData pc_hud = { .params = { (float)extent.width, (float)extent.height, 0.0f, 0.0f } };
-        vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc_hud), &pc_hud);
+        float hud_push[4] = { (float)extent.width, (float)extent.height, g_fps, 0.0f };
+        vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(hud_push), hud_push);
         vkCmdDraw(cmd, 3, 1, 0, 0);
 
         vkCmdEndRenderPass(cmd);
@@ -830,7 +907,8 @@ int hashed_dice_run(void) {
             .waitSemaphoreCount = 1, .pWaitSemaphores = &render_done[img_idx],
             .swapchainCount = 1, .pSwapchains = &swapchain, .pImageIndices = &img_idx,
         };
-        vkQueuePresentKHR(queue, &pi);
+        VkResult pres = vkQueuePresentKHR(queue, &pi);
+        if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR) g_resized = true;
     }
 
     vkDeviceWaitIdle(dev);
