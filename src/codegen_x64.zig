@@ -75,6 +75,17 @@ const SymEntry = struct {
     end_off: usize,
 };
 
+const GlobalVar = struct {
+    name: []const u8,
+    slot_idx: u32,
+    is_float: bool = false,
+};
+
+const GlobalPatch = struct {
+    offset: usize,
+    slot_idx: u32,
+};
+
 pub const CodegenError = error{
     UnsupportedExpr,
     UndefinedVariable,
@@ -89,6 +100,8 @@ pub const Emitter = struct {
     rel32_patches: std.ArrayListUnmanaged(Patch) = .empty,
     addr_patches: std.ArrayListUnmanaged(AddrPatch) = .empty,
     got_patches: std.ArrayListUnmanaged(GotPatch) = .empty,
+    global_vars: std.ArrayListUnmanaged(GlobalVar) = .empty,
+    global_patches: std.ArrayListUnmanaged(GlobalPatch) = .empty,
     needed_libs: std.ArrayListUnmanaged([]const u8) = .empty,
     uses_dynlib: bool = false,
     locals: std.ArrayListUnmanaged(Local) = .empty,
@@ -598,23 +611,38 @@ pub const Emitter = struct {
                 self.last_str_len_static = str.len;
             },
             .ident => |name| {
-                const loc = self.findLocal(name) orelse return error.UndefinedVariable;
-                try self.emitLoadSlot(loc.slot);
-                if (loc.is_string) {
-                    try self.emitLoadRcxSlot(loc.str_len_slot);
-                    self.last_is_string = true;
+                if (self.findLocal(name)) |loc| {
+                    try self.emitLoadSlot(loc.slot);
+                    if (loc.is_string) {
+                        try self.emitLoadRcxSlot(loc.str_len_slot);
+                        self.last_is_string = true;
+                    }
+                    if (loc.is_float) {
+                        self.last_is_float = true;
+                    }
+                    if (loc.is_array) {
+                        self.last_is_array = true;
+                        self.last_arr_len = loc.arr_len;
+                    }
+                    if (loc.struct_fields.len > 0) {
+                        self.last_struct_fields = loc.struct_fields;
+                    }
+                    try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                } else {
+                    var found_g: ?GlobalVar = null;
+                    for (self.global_vars.items) |gv| {
+                        if (std.mem.eql(u8, gv.name, name)) found_g = gv;
+                    }
+                    const gv = found_g orelse return error.UndefinedVariable;
+                    // mov r11, imm64 (patched to globals_vaddr + gv.slot_idx * 8)
+                    try self.emitBytes(&.{ 0x49, 0xBB });
+                    const p_off = self.code.items.len;
+                    try self.emitBytes(&.{ 0, 0, 0, 0, 0, 0, 0, 0 });
+                    try self.global_patches.append(self.allocator, .{ .offset = p_off, .slot_idx = gv.slot_idx });
+                    try self.emitBytes(&.{ 0x49, 0x8B, 0x03 }); // mov rax, qword ptr [r11]
+                    if (gv.is_float) self.last_is_float = true;
+                    try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
                 }
-                if (loc.is_float) {
-                    self.last_is_float = true;
-                }
-                if (loc.is_array) {
-                    self.last_is_array = true;
-                    self.last_arr_len = loc.arr_len;
-                }
-                if (loc.struct_fields.len > 0) {
-                    self.last_struct_fields = loc.struct_fields;
-                }
-                try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
             },
             .tuple => |items| {
                 const base_slot = self.next_slot - @as(i32, @intCast(items.len * 8));
@@ -730,6 +758,15 @@ pub const Emitter = struct {
                 }
                 try self.emitStoreSlot(loc.slot);
                 if (is_str) try self.emitStoreRcxSlot(loc.str_len_slot);
+                if (!self.in_proc) {
+                    const g_idx: u32 = @intCast(self.global_vars.items.len);
+                    try self.global_vars.append(self.allocator, .{ .name = d.name, .slot_idx = g_idx, .is_float = is_flt });
+                    try self.emitBytes(&.{ 0x49, 0xBB }); // mov r11, imm64
+                    const p_off = self.code.items.len;
+                    try self.emitBytes(&.{ 0, 0, 0, 0, 0, 0, 0, 0 });
+                    try self.global_patches.append(self.allocator, .{ .offset = p_off, .slot_idx = g_idx });
+                    try self.emitBytes(&.{ 0x49, 0x89, 0x03 }); // mov qword ptr [r11], rax
+                }
             },
             .multi_const_decl => |d| {
                 try self.emitExpr(d.value);
@@ -1684,7 +1721,10 @@ pub const Emitter = struct {
         try appendU64(&dynamic, self.allocator, 0); // DT_NULL
         try appendU64(&dynamic, self.allocator, 0);
 
-        const rw_size: u64 = dynamic_off_in_rw + dynamic.items.len;
+        const globals_off_in_rw: u64 = std.mem.alignForward(u64, dynamic_off_in_rw + dynamic.items.len, 8);
+        const globals_vaddr: u64 = rw_vaddr + globals_off_in_rw;
+        const globals_size: u64 = @as(u64, self.global_vars.items.len) * 8;
+        const rw_size: u64 = globals_off_in_rw + globals_size;
         const total_file_size: u64 = rw_file_off + rw_size;
 
         // Patch relative jumps inside code
@@ -1701,6 +1741,10 @@ pub const Emitter = struct {
         for (self.got_patches.items) |p| {
             const slot_addr = got_vaddr + @as(u64, @intFromEnum(p.sym)) * 8;
             std.mem.writeInt(u64, self.code.items[p.offset..][0..8], slot_addr, .little);
+        }
+        // Patch RW global slot addresses
+        for (self.global_patches.items) |p| {
+            std.mem.writeInt(u64, self.code.items[p.offset..][0..8], globals_vaddr + @as(u64, p.slot_idx) * 8, .little);
         }
 
         var elf = try self.allocator.alloc(u8, @intCast(total_file_size));
