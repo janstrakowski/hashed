@@ -1,0 +1,35 @@
+// Encrypts stdin using OpenSSL AES-256-CBC linked at compile time with `link`.
+// Run: printf "hello openssl from hashed!\n" | hashed run examples/aes_encrypt.hd
+
+link "libcrypto.so.3";
+
+const lib = dynlib_open("libcrypto.so.3");
+const EVP_CIPHER_CTX_new = dynlib_sym(lib, "EVP_CIPHER_CTX_new");
+const EVP_CIPHER_CTX_free = dynlib_sym(lib, "EVP_CIPHER_CTX_free");
+const EVP_aes_256_cbc = dynlib_sym(lib, "EVP_aes_256_cbc");
+const EVP_EncryptInit_ex = dynlib_sym(lib, "EVP_EncryptInit_ex");
+const EVP_EncryptUpdate = dynlib_sym(lib, "EVP_EncryptUpdate");
+const EVP_EncryptFinal_ex = dynlib_sym(lib, "EVP_EncryptFinal_ex");
+
+// 32-byte AES-256 key and 16-byte IV (ASCII "0123..." for easy CLI verification)
+const key = "01234567890123456789012345678901";
+const iv = "0123456789012345";
+
+const plaintext = read_stdin(65536);
+const out_buf = alloc_buf(len(plaintext) + 32);
+const out_len1_ptr = alloc_buf(4);
+const out_len2_ptr = alloc_buf(4);
+
+const ctx = dynlib_call(EVP_CIPHER_CTX_new);
+assert ctx != 0, "EVP_CIPHER_CTX_new failed";
+
+const cipher = dynlib_call(EVP_aes_256_cbc);
+assert dynlib_call(EVP_EncryptInit_ex, ctx, cipher, 0, key, iv) == 1, "EVP_EncryptInit_ex failed";
+assert dynlib_call(EVP_EncryptUpdate, ctx, out_buf, out_len1_ptr, plaintext, len(plaintext)) == 1, "EVP_EncryptUpdate failed";
+const out_len1 = read_i32(out_len1_ptr);
+
+assert dynlib_call(EVP_EncryptFinal_ex, ctx, out_buf + out_len1, out_len2_ptr) == 1, "EVP_EncryptFinal_ex failed";
+const out_len2 = read_i32(out_len2_ptr);
+
+dynlib_call(EVP_CIPHER_CTX_free, ctx);
+write_hex(out_buf, out_len1 + out_len2);
