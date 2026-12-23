@@ -108,6 +108,9 @@ pub const Evaluator = struct {
     /// Map from AST node pointer of a `! expr` to its evaluated compile-time Value.
     comptime_values: std.AutoHashMapUnmanaged(*const ast.Expr, Value) = .empty,
     build_logs: std.ArrayListUnmanaged([]const u8) = .empty,
+    linked_libs: std.ArrayListUnmanaged(std.DynLib) = .empty,
+    linked_lib_names: std.ArrayListUnmanaged([]const u8) = .empty,
+    included_lib_names: std.ArrayListUnmanaged([]const u8) = .empty,
 
     pub fn init(allocator: std.mem.Allocator, stdout: *std.Io.Writer, stderr: *std.Io.Writer) Evaluator {
         return .{
@@ -135,6 +138,16 @@ pub const Evaluator = struct {
         try env.define("compile_spirv", .{ .builtin = .compile_spirv }, true, true);
         try env.define("compile_x64", .{ .builtin = .compile_x64 }, true, true);
         try env.define("dispatch_compute", .{ .builtin = .dispatch_compute }, true, true);
+        try env.define("link_lib", .{ .builtin = .link_lib }, true, true);
+        try env.define("include_lib", .{ .builtin = .include_lib }, true, true);
+        try env.define("dynlib_open", .{ .builtin = .dynlib_open }, true, true);
+        try env.define("dynlib_sym", .{ .builtin = .dynlib_sym }, true, true);
+        try env.define("dynlib_call", .{ .builtin = .dynlib_call }, true, true);
+        try env.define("dynlib_close", .{ .builtin = .dynlib_close }, true, true);
+        try env.define("alloc_buf", .{ .builtin = .alloc_buf }, true, true);
+        try env.define("read_i32", .{ .builtin = .read_i32 }, true, true);
+        try env.define("read_stdin", .{ .builtin = .read_stdin }, true, true);
+        try env.define("write_hex", .{ .builtin = .write_hex }, true, true);
     }
 
     pub fn runProgram(self: *Evaluator, prog: ast.Program) EvalError!Value {
@@ -144,6 +157,14 @@ pub const Evaluator = struct {
     }
 
     pub fn runProgramInEnv(self: *Evaluator, prog: ast.Program, rt_env: *Env) EvalError!Value {
+        // 0. Open top-level `link ...;` dynamic libraries and record `include ...;` static libraries
+        for (prog.links) |l| {
+            _ = try self.openAndRecordLink(l.spec);
+        }
+        for (prog.includes) |inc| {
+            try self.included_lib_names.append(self.allocator, inc.spec);
+        }
+
         // 1. Run global build { ... } blocks at compile time
         for (prog.build_blocks) |bb| {
             const build_env = try self.allocEnv(null);
@@ -719,6 +740,16 @@ pub const Evaluator = struct {
             .compile_spirv => &.{ "proc", "stage" },
             .compile_x64 => &.{"target"},
             .dispatch_compute => &.{ "shader", "input" },
+            .link_lib => &.{"name"},
+            .include_lib => &.{"name"},
+            .dynlib_open => &.{"path"},
+            .dynlib_sym => &.{ "handle", "name" },
+            .dynlib_call => &.{ "fn_ptr", "a0", "a1", "a2", "a3", "a4", "a5" },
+            .dynlib_close => &.{"handle"},
+            .alloc_buf => &.{"size"},
+            .read_i32 => &.{"ptr"},
+            .read_stdin => &.{"max_bytes"},
+            .write_hex => &.{ "ptr", "len" },
         };
 
         const resolved = try self.allocator.alloc(?Value, @max(param_names.len, args.len));
@@ -928,7 +959,124 @@ pub const Evaluator = struct {
                 }
                 return .{ .val = .{ .tuple = out } };
             },
+            .link_lib => {
+                if (args.len != 1 or args[0] != .string) return error.InvalidArgument;
+                const handle = try self.openAndRecordLink(args[0].string);
+                return .{ .val = .{ .int = @intCast(handle) } };
+            },
+            .include_lib => {
+                if (args.len != 1 or args[0] != .string) return error.InvalidArgument;
+                try self.included_lib_names.append(self.allocator, args[0].string);
+                return .{ .val = .unit };
+            },
+            .dynlib_open => {
+                if (args.len != 1 or args[0] != .string) return error.InvalidArgument;
+                const handle = self.openAndRecordLink(args[0].string) catch {
+                    return .{ .val = .unit, .flow = .{ .fail = .{ .string = "failed to open shared library" } } };
+                };
+                return .{ .val = .{ .int = @intCast(handle) } };
+            },
+            .dynlib_sym => {
+                if (args.len != 2 or args[0] != .int or args[1] != .string) return error.InvalidArgument;
+                const idx: usize = @intCast(args[0].int);
+                if (idx >= self.linked_libs.items.len) return error.InvalidArgument;
+                const name_z = try self.allocator.allocSentinel(u8, args[1].string.len, 0);
+                @memcpy(name_z, args[1].string);
+                const sym_ptr = self.linked_libs.items[idx].lookup(*anyopaque, name_z) orelse {
+                    return .{ .val = .unit, .flow = .{ .fail = .{ .string = "symbol not found" } } };
+                };
+                return .{ .val = .{ .int = @intCast(@intFromPtr(sym_ptr)) } };
+            },
+            .dynlib_call => {
+                if (args.len < 1 or args.len > 7 or args[0] != .int) return error.InvalidArgument;
+                const fn_addr: usize = @intCast(args[0].int);
+                var cargs: [6]usize = .{ 0, 0, 0, 0, 0, 0 };
+                for (args[1..], 0..) |a, i| {
+                    cargs[i] = switch (a) {
+                        .int => |iv| @bitCast(@as(isize, @intCast(iv))),
+                        .string => |s| @intFromPtr(s.ptr),
+                        .bool => |b| @intFromBool(b),
+                        .unit => 0,
+                        else => return error.TypeError,
+                    };
+                }
+                const Fn6 = *const fn (usize, usize, usize, usize, usize, usize) callconv(.c) isize;
+                const func: Fn6 = @ptrFromInt(fn_addr);
+                const ret = func(cargs[0], cargs[1], cargs[2], cargs[3], cargs[4], cargs[5]);
+                return .{ .val = .{ .int = @as(i128, ret) } };
+            },
+            .dynlib_close => {
+                if (args.len != 1 or args[0] != .int) return error.InvalidArgument;
+                const idx: usize = @intCast(args[0].int);
+                if (idx < self.linked_libs.items.len) {
+                    self.linked_libs.items[idx].close();
+                }
+                return .{ .val = .unit };
+            },
+            .alloc_buf => {
+                if (args.len != 1 or args[0] != .int or args[0].int < 0) return error.InvalidArgument;
+                const buf = try self.allocator.alloc(u8, @intCast(args[0].int));
+                @memset(buf, 0);
+                return .{ .val = .{ .int = @intCast(@intFromPtr(buf.ptr)) } };
+            },
+            .read_i32 => {
+                if (args.len != 1 or args[0] != .int) return error.InvalidArgument;
+                const ptr: *const i32 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
+                return .{ .val = .{ .int = @as(i128, ptr.*) } };
+            },
+            .read_stdin => {
+                const max_bytes: usize = if (args.len >= 1 and args[0] == .int and args[0].int > 0)
+                    @intCast(args[0].int)
+                else
+                    65536;
+                const buf = try self.allocator.alloc(u8, max_bytes);
+                var total: usize = 0;
+                while (total < max_bytes) {
+                    const n: isize = if (builtin_info.os.tag == .linux and builtin_info.cpu.arch == .x86_64)
+                        asm volatile ("syscall"
+                            : [ret] "={rax}" (-> isize),
+                            : [num] "{rax}" (@as(usize, 0)), // sys_read
+                              [a1] "{rdi}" (@as(usize, 0)), // stdin
+                              [a2] "{rsi}" (@intFromPtr(buf.ptr + total)),
+                              [a3] "{rdx}" (max_bytes - total),
+                            : .{ .rcx = true, .r11 = true, .memory = true }
+                        )
+                    else
+                        0;
+                    if (n <= 0) break;
+                    total += @intCast(n);
+                }
+                return .{ .val = .{ .string = buf[0..total] } };
+            },
+            .write_hex => {
+                if (args.len != 2 or args[0] != .int or args[1] != .int or args[1].int < 0) return error.InvalidArgument;
+                const ptr: [*]const u8 = @ptrFromInt(@as(usize, @intCast(args[0].int)));
+                const n: usize = @intCast(args[1].int);
+                const hex_chars = "0123456789abcdef";
+                for (ptr[0..n]) |byte| {
+                    const pair = [2]u8{ hex_chars[byte >> 4], hex_chars[byte & 0x0F] };
+                    self.stdout.writeAll(&pair) catch return error.OutOfMemory;
+                }
+                self.stdout.writeByte('\n') catch return error.OutOfMemory;
+                self.stdout.flush() catch return error.OutOfMemory;
+                return .{ .val = .unit };
+            },
         }
+    }
+
+    fn openAndRecordLink(self: *Evaluator, spec: []const u8) EvalError!usize {
+        for (self.linked_lib_names.items, 0..) |existing, i| {
+            if (std.mem.eql(u8, existing, spec)) return i;
+        }
+        var lib = std.DynLib.open(spec) catch blk: {
+            const alt = try std.fmt.allocPrint(self.allocator, "lib{s}.so", .{spec});
+            break :blk std.DynLib.open(alt) catch return error.InvalidArgument;
+        };
+        const idx = self.linked_libs.items.len;
+        errdefer lib.close();
+        try self.linked_libs.append(self.allocator, lib);
+        try self.linked_lib_names.append(self.allocator, spec);
+        return idx;
     }
 
     fn evalIndex(self: *Evaluator, target: Value, key: Value) EvalError!Value {

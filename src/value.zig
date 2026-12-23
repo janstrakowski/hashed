@@ -19,6 +19,16 @@ pub const Builtin = enum {
     compile_spirv,
     compile_x64,
     dispatch_compute,
+    link_lib,
+    include_lib,
+    dynlib_open,
+    dynlib_sym,
+    dynlib_call,
+    dynlib_close,
+    alloc_buf,
+    read_i32,
+    read_stdin,
+    write_hex,
 };
 
 pub const ProcValue = struct {

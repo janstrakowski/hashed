@@ -1,0 +1,13 @@
+// Runtime dynamic library loading and C ABI FFI helpers for Hashed.
+
+proc open(path: string) -> int {
+    return dynlib_open[path];
+}
+
+proc sym(handle: int, name: string) -> int {
+    return dynlib_sym[handle, name];
+}
+
+proc close(handle: int) {
+    return dynlib_close(handle);
+}

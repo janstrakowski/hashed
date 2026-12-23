@@ -1,0 +1,10 @@
+// Compile-time linking and build facilities for Hashed.
+// Designed for use inside `build { ... }` blocks and comptime expressions.
+
+proc link_shared(name: string) -> int {
+    return link_lib(name);
+}
+
+proc include_static(name: string) {
+    return include_lib(name);
+}
