@@ -19,6 +19,18 @@ const AddrPatch = struct {
     rodata_offset: usize,
 };
 
+const GotSym = enum(usize) {
+    dlopen = 0,
+    dlsym = 1,
+    dlclose = 2,
+    calloc = 3,
+};
+
+const GotPatch = struct {
+    offset: usize, // offset of u64 immediate inside code buffer
+    sym: GotSym,
+};
+
 const Label = struct {
     offset: ?usize = null,
 };
@@ -75,6 +87,9 @@ pub const Emitter = struct {
     labels: std.ArrayListUnmanaged(Label) = .empty,
     rel32_patches: std.ArrayListUnmanaged(Patch) = .empty,
     addr_patches: std.ArrayListUnmanaged(AddrPatch) = .empty,
+    got_patches: std.ArrayListUnmanaged(GotPatch) = .empty,
+    needed_libs: std.ArrayListUnmanaged([]const u8) = .empty,
+    uses_dynlib: bool = false,
     locals: std.ArrayListUnmanaged(Local) = .empty,
     loops: std.ArrayListUnmanaged(LoopCtx) = .empty,
     blocks: std.ArrayListUnmanaged(BlockCtx) = .empty,
@@ -201,6 +216,28 @@ pub const Emitter = struct {
             }
         }
         return null;
+    }
+
+    fn emitLoadGotSym(self: *Emitter, sym: GotSym) !void {
+        self.uses_dynlib = true;
+        // mov rax, imm64 (patched to GOT slot vaddr)
+        try self.emitBytes(&.{ 0x48, 0xB8 });
+        const patch_off = self.code.items.len;
+        try self.emitU64(0);
+        try self.got_patches.append(self.allocator, .{
+            .offset = patch_off,
+            .sym = sym,
+        });
+        // mov r11, [rax]
+        try self.emitBytes(&.{ 0x4C, 0x8B, 0x18 });
+    }
+
+    /// Calls function pointer in `r11` with 16-byte aligned stack (preserves rsp via callee-saved r12).
+    fn emitAlignedCallR11(self: *Emitter) !void {
+        try self.emitBytes(&.{ 0x49, 0x89, 0xE4 }); // mov r12, rsp
+        try self.emitBytes(&.{ 0x48, 0x83, 0xE4, 0xF0 }); // and rsp, -16
+        try self.emitBytes(&.{ 0x41, 0xFF, 0xD3 }); // call r11
+        try self.emitBytes(&.{ 0x4C, 0x89, 0xE4 }); // mov rsp, r12
     }
 
     fn emitStoreSlot(self: *Emitter, slot: i32) !void {
@@ -549,6 +586,7 @@ pub const Emitter = struct {
                 };
                 const str = try buf.toOwnedSlice(self.allocator);
                 const off = try self.addRodata(str);
+                try self.rodata.append(self.allocator, 0); // NUL-terminate for C FFI
                 try self.emitLoadRodata(off);
                 try self.emitMovRegImm64(0xB9, @intCast(str.len)); // mov rcx, len
                 try self.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
@@ -989,9 +1027,254 @@ pub const Emitter = struct {
                             try self.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
                             try self.emitBytes(&.{ 0x0F, 0x85 }); // jnz ok_lbl
                             try self.emitRel32Patch(ok_lbl);
-                            try self.emitPanicMsg("panic: assertion failed\n");
+                            if (c.args.len >= 2 and c.args[1].value.* == .string and c.args[1].value.string.len == 1 and c.args[1].value.string[0] == .text) {
+                                const pfx_off = try self.addRodata("panic: ");
+                                try self.emitWriteFd(2, pfx_off, 7);
+                                const msg = c.args[1].value.string[0].text;
+                                const msg_off = try self.addRodata(msg);
+                                try self.emitWriteFd(2, msg_off, msg.len);
+                                const nl_off = try self.addRodata("\n");
+                                try self.emitWriteFd(2, nl_off, 1);
+                                try self.emitExit(1);
+                            } else {
+                                try self.emitPanicMsg("panic: assertion failed\n");
+                            }
                             self.bindLabel(ok_lbl);
                         }
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "len")) {
+                        if (c.args.len == 1) {
+                            try self.emitExpr(c.args[0].value);
+                            if (self.last_is_string) {
+                                try self.emitBytes(&.{ 0x48, 0x89, 0xC8 }); // mov rax, rcx
+                            } else if (self.last_is_array) {
+                                try self.emitMovRaxImm64(@intCast(self.last_arr_len));
+                            } else {
+                                try self.emitBytes(&.{ 0x48, 0x31, 0xC0 });
+                            }
+                            try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                            self.last_is_string = false;
+                            self.last_is_array = false;
+                            return;
+                        }
+                    }
+                    if (std.mem.eql(u8, name, "dynlib_open")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC7 }); // mov rdi, rax (path)
+                        try self.emitMovRegImm64(0xBE, 1); // mov rsi, RTLD_LAZY (1)
+                        try self.emitLoadGotSym(.dlopen);
+                        try self.emitAlignedCallR11();
+                        // Set rdx = 1 if NULL
+                        const ok_lbl = try self.newLabel();
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+                        try self.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
+                        try self.emitBytes(&.{ 0x0F, 0x85 }); // jnz ok_lbl
+                        try self.emitRel32Patch(ok_lbl);
+                        try self.emitMovRegImm64(0xBA, 1); // rdx = 1 (fail)
+                        self.bindLabel(ok_lbl);
+                        self.last_is_string = false;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "dynlib_sym")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emit(0x50); // push handle
+                        try self.emitExpr(c.args[1].value);
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC6 }); // mov rsi, rax (name)
+                        try self.emit(0x5F); // pop rdi (handle)
+                        try self.emitLoadGotSym(.dlsym);
+                        try self.emitAlignedCallR11();
+                        const ok_lbl = try self.newLabel();
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+                        try self.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
+                        try self.emitBytes(&.{ 0x0F, 0x85 }); // jnz ok_lbl
+                        try self.emitRel32Patch(ok_lbl);
+                        try self.emitMovRegImm64(0xBA, 1);
+                        self.bindLabel(ok_lbl);
+                        self.last_is_string = false;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "dynlib_close")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC7 }); // mov rdi, rax
+                        try self.emitLoadGotSym(.dlclose);
+                        try self.emitAlignedCallR11();
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        self.last_is_string = false;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "dynlib_call")) {
+                        const n = @min(c.args.len, 7);
+                        // Evaluate fn_ptr and args, save into temp stack slots
+                        var tmp_slots: [7]i32 = .{ 0, 0, 0, 0, 0, 0, 0 };
+                        for (0..n) |i| {
+                            try self.emitExpr(c.args[i].value);
+                            self.next_slot -= 8;
+                            tmp_slots[i] = self.next_slot;
+                            try self.emitStoreSlot(tmp_slots[i]);
+                        }
+                        // Load fn_ptr into r11
+                        try self.emitLoadSlot(tmp_slots[0]);
+                        try self.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
+                        // Load args into rdi, rsi, rdx, rcx, r8, r9
+                        for (1..n) |i| {
+                            try self.emitLoadSlot(tmp_slots[i]);
+                            switch (i - 1) {
+                                0 => try self.emitBytes(&.{ 0x48, 0x89, 0xC7 }), // mov rdi, rax
+                                1 => try self.emitBytes(&.{ 0x48, 0x89, 0xC6 }), // mov rsi, rax
+                                2 => try self.emitBytes(&.{ 0x48, 0x89, 0xC2 }), // mov rdx, rax
+                                3 => try self.emitBytes(&.{ 0x48, 0x89, 0xC1 }), // mov rcx, rax
+                                4 => try self.emitBytes(&.{ 0x49, 0x89, 0xC0 }), // mov r8, rax
+                                5 => try self.emitBytes(&.{ 0x49, 0x89, 0xC1 }), // mov r9, rax
+                                else => unreachable,
+                            }
+                        }
+                        try self.emitAlignedCallR11();
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+                        self.last_is_string = false;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "alloc_buf")) {
+                        try self.emitMovRegImm64(0xBF, 1); // rdi = 1
+                        try self.emitExpr(c.args[0].value);
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC6 }); // rsi = size
+                        try self.emitLoadGotSym(.calloc);
+                        try self.emitAlignedCallR11();
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        self.last_is_string = false;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "read_i32")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emitBytes(&.{ 0x48, 0x63, 0x00 }); // movsxd rax, dword ptr [rax]
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        self.last_is_string = false;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "read_stdin")) {
+                        const max_bytes_expr = if (c.args.len >= 1) c.args[0].value else null;
+                        if (max_bytes_expr) |me| {
+                            try self.emitExpr(me);
+                        } else {
+                            try self.emitMovRaxImm64(65536);
+                        }
+                        self.next_slot -= 8;
+                        const cap_slot = self.next_slot;
+                        try self.emitStoreSlot(cap_slot);
+                        // buf = calloc(1, cap)
+                        try self.emitMovRegImm64(0xBF, 1);
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC6 }); // mov rsi, rax
+                        try self.emitLoadGotSym(.calloc);
+                        try self.emitAlignedCallR11();
+                        self.next_slot -= 8;
+                        const buf_slot = self.next_slot;
+                        try self.emitStoreSlot(buf_slot);
+                        // total = 0
+                        self.next_slot -= 8;
+                        const total_slot = self.next_slot;
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xC0 });
+                        try self.emitStoreSlot(total_slot);
+                        // loop: sys_read(0, buf + total, cap - total)
+                        const loop_lbl = try self.newLabel();
+                        const done_lbl = try self.newLabel();
+                        self.bindLabel(loop_lbl);
+                        try self.emitLoadSlot(cap_slot);
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC2 }); // rdx = cap
+                        try self.emitLoadSlot(total_slot);
+                        try self.emitBytes(&.{ 0x48, 0x29, 0xC2 }); // rdx = cap - total
+                        try self.emitBytes(&.{ 0x48, 0x85, 0xD2 }); // test rdx, rdx
+                        try self.emitBytes(&.{ 0x0F, 0x8E }); // jle done_lbl
+                        try self.emitRel32Patch(done_lbl);
+                        try self.emitLoadSlot(buf_slot);
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC6 }); // rsi = buf
+                        try self.emitLoadSlot(total_slot);
+                        try self.emitBytes(&.{ 0x48, 0x01, 0xC6 }); // rsi = buf + total
+                        try self.emitMovRegImm64(0xB8, 0); // sys_read
+                        try self.emitMovRegImm64(0xBF, 0); // stdin
+                        try self.emitBytes(&.{ 0x0F, 0x05 }); // syscall
+                        try self.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
+                        try self.emitBytes(&.{ 0x0F, 0x8E }); // jle done_lbl
+                        try self.emitRel32Patch(done_lbl);
+                        // total += rax
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC1 }); // rcx = rax
+                        try self.emitLoadSlot(total_slot);
+                        try self.emitBytes(&.{ 0x48, 0x01, 0xC8 }); // rax += rcx
+                        try self.emitStoreSlot(total_slot);
+                        try self.emit(0xE9);
+                        try self.emitRel32Patch(loop_lbl);
+                        self.bindLabel(done_lbl);
+                        // return ptr in rax, len in rcx
+                        try self.emitLoadSlot(buf_slot);
+                        try self.emitLoadRcxSlot(total_slot);
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        self.last_is_string = true;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "write_hex")) {
+                        // write_hex(ptr, len)
+                        try self.emitExpr(c.args[0].value);
+                        self.next_slot -= 8;
+                        const ptr_slot = self.next_slot;
+                        try self.emitStoreSlot(ptr_slot);
+                        try self.emitExpr(c.args[1].value);
+                        self.next_slot -= 8;
+                        const len_slot = self.next_slot;
+                        try self.emitStoreSlot(len_slot);
+                        // hex_table in rodata
+                        const hex_off = try self.addRodata("0123456789abcdef");
+                        // i = 0
+                        self.next_slot -= 8;
+                        const i_slot = self.next_slot;
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xC0 });
+                        try self.emitStoreSlot(i_slot);
+                        // 2-byte output buffer on stack
+                        self.next_slot -= 8;
+                        const out2_slot = self.next_slot;
+
+                        const loop_lbl = try self.newLabel();
+                        const done_lbl = try self.newLabel();
+                        self.bindLabel(loop_lbl);
+                        try self.emitLoadSlot(i_slot);
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC1 }); // rcx = i
+                        try self.emitLoadSlot(len_slot);
+                        try self.emitBytes(&.{ 0x48, 0x39, 0xC1 }); // cmp i, len
+                        try self.emitBytes(&.{ 0x0F, 0x8D }); // jge done_lbl
+                        try self.emitRel32Patch(done_lbl);
+                        // byte = *(ptr + i)
+                        try self.emitLoadSlot(ptr_slot);
+                        try self.emitBytes(&.{ 0x44, 0x0F, 0xB6, 0x04, 0x08 }); // movzx r8d, byte ptr [rax + rcx]
+                        // r9 = hex_table
+                        try self.emitLoadRodata(hex_off);
+                        try self.emitBytes(&.{ 0x49, 0x89, 0xC1 }); // mov r9, rax
+                        // high nibble -> out2[0]
+                        try self.emitBytes(&.{ 0x44, 0x89, 0xC0 }); // mov eax, r8d
+                        try self.emitBytes(&.{ 0xC1, 0xE8, 0x04 }); // shr eax, 4
+                        try self.emitBytes(&.{ 0x45, 0x0F, 0xB6, 0x14, 0x01 }); // movzx r10d, byte ptr [r9 + rax]
+                        // low nibble -> out2[1]
+                        try self.emitBytes(&.{ 0x44, 0x89, 0xC0 }); // mov eax, r8d
+                        try self.emitBytes(&.{ 0x83, 0xE0, 0x0F }); // and eax, 0xF
+                        try self.emitBytes(&.{ 0x45, 0x0F, 0xB6, 0x1C, 0x01 }); // movzx r11d, byte ptr [r9 + rax]
+                        // store into out2_slot
+                        try self.emitBytes(&.{ 0x4C, 0x8D, 0x85 }); // lea r8, [rbp + out2_slot]
+                        try self.emitU32(@bitCast(out2_slot));
+                        try self.emitBytes(&.{ 0x45, 0x88, 0x10 }); // mov [r8], r10b
+                        try self.emitBytes(&.{ 0x45, 0x88, 0x58, 0x01 }); // mov [r8+1], r11b
+                        // sys_write(1, r8, 2)
+                        try self.emitMovRegImm64(0xB8, 1);
+                        try self.emitMovRegImm64(0xBF, 1);
+                        try self.emitBytes(&.{ 0x4C, 0x89, 0xC6 }); // mov rsi, r8
+                        try self.emitMovRegImm64(0xBA, 2);
+                        try self.emitBytes(&.{ 0x0F, 0x05 });
+                        // i += 1
+                        try self.emitLoadSlot(i_slot);
+                        try self.emitBytes(&.{ 0x48, 0xFF, 0xC0 }); // inc rax
+                        try self.emitStoreSlot(i_slot);
+                        try self.emit(0xE9);
+                        try self.emitRel32Patch(loop_lbl);
+                        self.bindLabel(done_lbl);
+                        const nl_off = try self.addRodata("\n");
+                        try self.emitWriteFd1(nl_off, 1);
                         try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
                         return;
                     }
@@ -1081,6 +1364,185 @@ pub const Emitter = struct {
     }
 
     pub fn finalizeElf64(self: *Emitter) ![]u8 {
+        if (self.uses_dynlib or self.needed_libs.items.len > 0) {
+            return self.finalizeDynamicElf64();
+        }
+        return self.finalizeStaticElf64();
+    }
+
+    fn finalizeDynamicElf64(self: *Emitter) ![]u8 {
+        const interp_str = "/lib64/ld-linux-x86-64.so.2\x00";
+        const num_phdrs: u64 = 4; // PT_PHDR, PT_INTERP, PT_LOAD(RX), PT_LOAD(RW), wait -> 5? Let's use 4: PT_INTERP, PT_LOAD(RX), PT_LOAD(RW), PT_DYNAMIC
+        const dyn_code_off: u64 = ELF_HEADER_SIZE + num_phdrs * PHDR_SIZE; // 64 + 224 = 288
+
+        // Build .dynstr: \x00 + libc.so.6 + needed_libs + dlopen + dlsym + dlclose + calloc
+        var dynstr: std.ArrayListUnmanaged(u8) = .empty;
+        try dynstr.append(self.allocator, 0);
+        const libc_name_off: u32 = @intCast(dynstr.items.len);
+        try dynstr.appendSlice(self.allocator, "libc.so.6\x00");
+        var lib_name_offs = try self.allocator.alloc(u32, self.needed_libs.items.len);
+        for (self.needed_libs.items, 0..) |lib, i| {
+            lib_name_offs[i] = @intCast(dynstr.items.len);
+            try dynstr.appendSlice(self.allocator, lib);
+            try dynstr.append(self.allocator, 0);
+        }
+        const imp_names = [_][]const u8{ "dlopen", "dlsym", "dlclose", "calloc" };
+        var imp_name_offs: [imp_names.len]u32 = undefined;
+        for (imp_names, 0..) |sn, i| {
+            imp_name_offs[i] = @intCast(dynstr.items.len);
+            try dynstr.appendSlice(self.allocator, sn);
+            try dynstr.append(self.allocator, 0);
+        }
+
+        // Build .dynsym (null + 4 imported global funcs)
+        const nsyms: u32 = 1 + imp_names.len;
+        var dynsym: std.ArrayListUnmanaged(u8) = .empty;
+        try dynsym.appendNTimes(self.allocator, 0, 24);
+        for (imp_name_offs) |no| {
+            try appendU32(&dynsym, self.allocator, no);
+            try dynsym.append(self.allocator, 0x12); // STB_GLOBAL | STT_FUNC
+            try dynsym.append(self.allocator, 0);
+            try appendU16(&dynsym, self.allocator, 0); // SHN_UNDEF
+            try appendU64(&dynsym, self.allocator, 0);
+            try appendU64(&dynsym, self.allocator, 0);
+        }
+
+        // Build minimal SysV DT_HASH (nbucket=1, nchain=nsyms)
+        var hash_sec: std.ArrayListUnmanaged(u8) = .empty;
+        try appendU32(&hash_sec, self.allocator, 1);
+        try appendU32(&hash_sec, self.allocator, nsyms);
+        try appendU32(&hash_sec, self.allocator, 1); // bucket[0] -> sym 1
+        try appendU32(&hash_sec, self.allocator, 0); // chain[0]
+        for (1..imp_names.len) |i| {
+            try appendU32(&hash_sec, self.allocator, @intCast(i + 1));
+        }
+        try appendU32(&hash_sec, self.allocator, 0); // chain[last]
+
+        // RX segment layout (starting at file offset 0, vaddr LOAD_ADDR)
+        const text_off: u64 = dyn_code_off;
+        const text_size: u64 = self.code.items.len;
+        const text_vaddr: u64 = LOAD_ADDR + text_off;
+        const rodata_off: u64 = text_off + text_size;
+        const rodata_size: u64 = self.rodata.items.len;
+        const rodata_vaddr: u64 = LOAD_ADDR + rodata_off;
+        const interp_off: u64 = rodata_off + rodata_size;
+        const interp_vaddr: u64 = LOAD_ADDR + interp_off;
+        const dynstr_off: u64 = interp_off + interp_str.len;
+        const dynstr_vaddr: u64 = LOAD_ADDR + dynstr_off;
+        const dynsym_off: u64 = std.mem.alignForward(u64, dynstr_off + dynstr.items.len, 8);
+        const dynsym_vaddr: u64 = LOAD_ADDR + dynsym_off;
+        const hash_off: u64 = std.mem.alignForward(u64, dynsym_off + dynsym.items.len, 4);
+        const hash_vaddr: u64 = LOAD_ADDR + hash_off;
+        const rela_off: u64 = std.mem.alignForward(u64, hash_off + hash_sec.items.len, 8);
+        const rela_vaddr: u64 = LOAD_ADDR + rela_off;
+        const rela_size: u64 = imp_names.len * 24;
+        const rx_size: u64 = rela_off + rela_size;
+
+        // RW segment layout (page-aligned vaddr after RX)
+        const rw_file_off: u64 = std.mem.alignForward(u64, rx_size, 0x1000);
+        const rw_vaddr: u64 = LOAD_ADDR + rw_file_off;
+        const got_off_in_rw: u64 = 0;
+        const got_vaddr: u64 = rw_vaddr + got_off_in_rw;
+        const got_size: u64 = imp_names.len * 8;
+        const dynamic_off_in_rw: u64 = std.mem.alignForward(u64, got_size, 8);
+        const dynamic_file_off: u64 = rw_file_off + dynamic_off_in_rw;
+        const dynamic_vaddr: u64 = rw_vaddr + dynamic_off_in_rw;
+
+        // Build .rela.dyn (R_X86_64_GLOB_DAT = 6) targeting GOT slots
+        var rela: std.ArrayListUnmanaged(u8) = .empty;
+        for (0..imp_names.len) |i| {
+            const sym_idx: u64 = @intCast(i + 1);
+            try appendU64(&rela, self.allocator, got_vaddr + @as(u64, @intCast(i * 8))); // r_offset
+            try appendU64(&rela, self.allocator, (sym_idx << 32) | 6); // R_X86_64_GLOB_DAT
+            try appendU64(&rela, self.allocator, 0); // r_addend
+        }
+
+        // Build .dynamic entries
+        var dynamic: std.ArrayListUnmanaged(u8) = .empty;
+        try appendU64(&dynamic, self.allocator, 1); // DT_NEEDED
+        try appendU64(&dynamic, self.allocator, libc_name_off);
+        for (lib_name_offs) |lo| {
+            try appendU64(&dynamic, self.allocator, 1); // DT_NEEDED
+            try appendU64(&dynamic, self.allocator, lo);
+        }
+        try appendU64(&dynamic, self.allocator, 4); // DT_HASH
+        try appendU64(&dynamic, self.allocator, hash_vaddr);
+        try appendU64(&dynamic, self.allocator, 5); // DT_STRTAB
+        try appendU64(&dynamic, self.allocator, dynstr_vaddr);
+        try appendU64(&dynamic, self.allocator, 6); // DT_SYMTAB
+        try appendU64(&dynamic, self.allocator, dynsym_vaddr);
+        try appendU64(&dynamic, self.allocator, 10); // DT_STRSZ
+        try appendU64(&dynamic, self.allocator, dynstr.items.len);
+        try appendU64(&dynamic, self.allocator, 11); // DT_SYMENT
+        try appendU64(&dynamic, self.allocator, 24);
+        try appendU64(&dynamic, self.allocator, 7); // DT_RELA
+        try appendU64(&dynamic, self.allocator, rela_vaddr);
+        try appendU64(&dynamic, self.allocator, 8); // DT_RELASZ
+        try appendU64(&dynamic, self.allocator, rela_size);
+        try appendU64(&dynamic, self.allocator, 9); // DT_RELAENT
+        try appendU64(&dynamic, self.allocator, 24);
+        try appendU64(&dynamic, self.allocator, 0); // DT_NULL
+        try appendU64(&dynamic, self.allocator, 0);
+
+        const rw_size: u64 = dynamic_off_in_rw + dynamic.items.len;
+        const total_file_size: u64 = rw_file_off + rw_size;
+
+        // Patch relative jumps inside code
+        for (self.rel32_patches.items) |p| {
+            const target = self.labels.items[p.target_label].offset orelse unreachable;
+            const rel: i32 = @intCast(@as(i64, @intCast(target)) - @as(i64, @intCast(p.offset + 4)));
+            std.mem.writeInt(i32, self.code.items[p.offset..][0..4], rel, .little);
+        }
+        // Patch rodata addresses
+        for (self.addr_patches.items) |p| {
+            std.mem.writeInt(u64, self.code.items[p.offset..][0..8], rodata_vaddr + p.rodata_offset, .little);
+        }
+        // Patch GOT slot addresses
+        for (self.got_patches.items) |p| {
+            const slot_addr = got_vaddr + @as(u64, @intFromEnum(p.sym)) * 8;
+            std.mem.writeInt(u64, self.code.items[p.offset..][0..8], slot_addr, .little);
+        }
+
+        var elf = try self.allocator.alloc(u8, @intCast(total_file_size));
+        @memset(elf, 0);
+
+        // ELF64 header
+        @memcpy(elf[0..4], "\x7FELF");
+        elf[4] = 2; // ELFCLASS64
+        elf[5] = 1; // ELFDATA2LSB
+        elf[6] = 1; // EV_CURRENT
+        elf[7] = 0; // ELFOSABI_NONE
+        std.mem.writeInt(u16, elf[16..18], 2, .little); // ET_EXEC
+        std.mem.writeInt(u16, elf[18..20], 0x3E, .little); // EM_X86_64
+        std.mem.writeInt(u32, elf[20..24], 1, .little); // EV_CURRENT
+        std.mem.writeInt(u64, elf[24..32], text_vaddr, .little); // e_entry
+        std.mem.writeInt(u64, elf[32..40], ELF_HEADER_SIZE, .little); // e_phoff
+        std.mem.writeInt(u16, elf[52..54], ELF_HEADER_SIZE, .little); // e_ehsize
+        std.mem.writeInt(u16, elf[54..56], PHDR_SIZE, .little); // e_phentsize
+        std.mem.writeInt(u16, elf[56..58], @intCast(num_phdrs), .little); // e_phnum
+
+        // Phdr 0: PT_INTERP
+        writePhdr(elf, 0, 3, 4, interp_off, interp_vaddr, interp_str.len, interp_str.len, 1);
+        // Phdr 1: PT_LOAD (RX)
+        writePhdr(elf, 1, 1, 5, 0, LOAD_ADDR, rx_size, rx_size, 0x1000);
+        // Phdr 2: PT_LOAD (RW)
+        writePhdr(elf, 2, 1, 6, rw_file_off, rw_vaddr, rw_size, rw_size, 0x1000);
+        // Phdr 3: PT_DYNAMIC
+        writePhdr(elf, 3, 2, 6, dynamic_file_off, dynamic_vaddr, dynamic.items.len, dynamic.items.len, 8);
+
+        @memcpy(elf[@intCast(text_off)..][0..self.code.items.len], self.code.items);
+        @memcpy(elf[@intCast(rodata_off)..][0..self.rodata.items.len], self.rodata.items);
+        @memcpy(elf[@intCast(interp_off)..][0..interp_str.len], interp_str);
+        @memcpy(elf[@intCast(dynstr_off)..][0..dynstr.items.len], dynstr.items);
+        @memcpy(elf[@intCast(dynsym_off)..][0..dynsym.items.len], dynsym.items);
+        @memcpy(elf[@intCast(hash_off)..][0..hash_sec.items.len], hash_sec.items);
+        @memcpy(elf[@intCast(rela_off)..][0..rela.items.len], rela.items);
+        @memcpy(elf[@intCast(dynamic_file_off)..][0..dynamic.items.len], dynamic.items);
+
+        return elf;
+    }
+
+    fn finalizeStaticElf64(self: *Emitter) ![]u8 {
         const text_offset: u64 = CODE_OFFSET;
         const text_size: u64 = self.code.items.len;
         const text_vaddr: u64 = LOAD_ADDR + text_offset;
@@ -1322,6 +1784,29 @@ pub const Emitter = struct {
     }
 };
 
+fn writePhdr(
+    elf: []u8,
+    index: usize,
+    p_type: u32,
+    p_flags: u32,
+    p_offset: u64,
+    p_vaddr: u64,
+    p_filesz: u64,
+    p_memsz: u64,
+    p_align: u64,
+) void {
+    const off: usize = @intCast(ELF_HEADER_SIZE + index * PHDR_SIZE);
+    const ph = elf[off..][0..PHDR_SIZE];
+    std.mem.writeInt(u32, ph[0..4], p_type, .little);
+    std.mem.writeInt(u32, ph[4..8], p_flags, .little);
+    std.mem.writeInt(u64, ph[8..16], p_offset, .little);
+    std.mem.writeInt(u64, ph[16..24], p_vaddr, .little);
+    std.mem.writeInt(u64, ph[24..32], p_vaddr, .little);
+    std.mem.writeInt(u64, ph[32..40], p_filesz, .little);
+    std.mem.writeInt(u64, ph[40..48], p_memsz, .little);
+    std.mem.writeInt(u64, ph[48..56], p_align, .little);
+}
+
 fn writeShdr(
     elf: []u8,
     shdrs_off: u64,
@@ -1424,6 +1909,9 @@ pub fn compileModuleToElf64(
     try emitter.emitPrintIntHelper();
 
     if (mod.program) |prog| {
+        for (prog.links) |l| {
+            try emitter.needed_libs.append(allocator, l.spec);
+        }
         for (prog.exprs, 0..) |expr, i| {
             emitter.next_debug_line = @intCast(i + 1);
             try emitter.recordLine(@intCast(i + 1));
