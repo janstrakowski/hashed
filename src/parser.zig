@@ -137,6 +137,7 @@ pub const Parser = struct {
             .kw_build => return self.parseBuildBlock(),
             .kw_assert => return self.parseAssert(),
             .kw_fail => return self.parseFail(),
+            .kw_panic => return self.parsePanic(),
             .kw_proc => return self.parseProc(),
             else => {},
         }
@@ -189,6 +190,9 @@ pub const Parser = struct {
         var end_idx = start_tok.end;
         var paren_depth: usize = 0;
 
+        if (self.peek().tag == .amp) {
+            end_idx = self.advance().end;
+        }
         if (self.peek().tag == .l_paren) {
             paren_depth = 1;
             end_idx = self.advance().end;
@@ -202,6 +206,19 @@ pub const Parser = struct {
             end_idx = self.advance().end;
         } else {
             return self.fail("expected type name after ':'", error.UnexpectedToken);
+        }
+
+        // Allow slice `a[]`, fixed-size array `a[n]`, and multi-item pointer `a[&]` suffixes
+        while (self.peek().tag == .l_bracket) {
+            end_idx = self.advance().end; // '['
+            while (self.peek().tag != .r_bracket and self.peek().tag != .eof) {
+                end_idx = self.advance().end;
+            }
+            if (self.peek().tag == .r_bracket) {
+                end_idx = self.advance().end;
+            } else {
+                return self.fail("expected ']' in type annotation", error.UnexpectedToken);
+            }
         }
 
         // Allow procedure type suffix: `, T...` and/or `-> R1, R2...`
@@ -448,6 +465,24 @@ pub const Parser = struct {
         return self.allocExpr(.{ .fail_expr = val });
     }
 
+    /// Parses `panic`, `panic msg`, `panic()`, or `panic(msg)` as call to `panic`.
+    fn parsePanic(self: *Parser) ParseError!*ast.Expr {
+        const kw = try self.expect(.kw_panic, "expected 'panic'");
+        const callee = try self.allocExpr(.{ .ident = kw.slice(self.source) });
+        if (self.peek().tag == .l_paren) {
+            return self.parseCall(callee, false);
+        }
+        var args: std.ArrayListUnmanaged(ast.CallArg) = .empty;
+        if (canStartExpr(self.peek().tag)) {
+            try args.append(self.allocator, .{ .value = try self.parseExpr() });
+        }
+        return self.allocExpr(.{ .call = .{
+            .callee = callee,
+            .args = try args.toOwnedSlice(self.allocator),
+            .propagate = false,
+        } });
+    }
+
     fn parseCarets(self: *Parser) usize {
         var count: usize = 0;
         while (self.peek().tag == .caret) {
@@ -593,6 +628,11 @@ pub const Parser = struct {
                 _ = self.advance();
                 const operand = try self.parseUnary();
                 return self.allocExpr(.{ .unary = .{ .op = .pos, .operand = operand } });
+            },
+            .amp => {
+                _ = self.advance();
+                const operand = try self.parseUnary();
+                return self.allocExpr(.{ .ref_expr = operand });
             },
             else => return self.parsePostfix(),
         }
@@ -935,6 +975,35 @@ test "parse procedures, multiple returns, failable calls, logic/check, assert su
     // `assert q == 3, "bad quotient"` desugars to call `assert(q == 3, "bad quotient")`
     try std.testing.expect(prog.exprs[4].* == .call);
     try std.testing.expectEqual(@as(usize, 2), prog.exprs[4].call.args.len);
+    try std.testing.expect(prog.exprs[5].* == .call);
+    try std.testing.expectEqual(@as(usize, 1), prog.exprs[5].call.args.len);
+}
+
+test "parse slice, fixed array, ref, multi-ptr types, and panic sugar" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const src =
+        \\var s: int[] = (1, 2, 3);
+        \\var a: int[4] = (1, 2, 3, 4);
+        \\var r: &int = &s;
+        \\var mp: int[&] = s;
+        \\panic;
+        \\panic "boom";
+    ;
+    const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
+    var parser = Parser.init(alloc, src, tokens);
+    const prog = try parser.parseProgram();
+
+    try std.testing.expectEqual(@as(usize, 6), prog.exprs.len);
+    try std.testing.expectEqualStrings("int[]", prog.exprs[0].var_decl.type_name.?);
+    try std.testing.expectEqualStrings("int[4]", prog.exprs[1].var_decl.type_name.?);
+    try std.testing.expectEqualStrings("&int", prog.exprs[2].var_decl.type_name.?);
+    try std.testing.expect(prog.exprs[2].var_decl.value.?.* == .ref_expr);
+    try std.testing.expectEqualStrings("int[&]", prog.exprs[3].var_decl.type_name.?);
+    try std.testing.expect(prog.exprs[4].* == .call);
+    try std.testing.expectEqual(@as(usize, 0), prog.exprs[4].call.args.len);
     try std.testing.expect(prog.exprs[5].* == .call);
     try std.testing.expectEqual(@as(usize, 1), prog.exprs[5].call.args.len);
 }
