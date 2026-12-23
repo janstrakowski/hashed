@@ -470,16 +470,10 @@ proc rtx_shade_die(wp: vec3, lp: vec3, ln: vec3, wn: vec3, view_dir: vec3) -> ve
     return amb + (albedo * ndl + spot_col * spec) * spot_col * li + rim;
 }
 
-proc rtx_frag() {
-    const fc = frag_coord();
-    const screen = push_vec4(0);
-    const die_pos = push_vec4(16).xyz;
-    const die_rot = push_vec4(32);
-    const die_vis = screen.z > 0.5;
-
+proc rtx_sample(fc_x: float, fc_y: float, screen: vec4, die_pos: vec3, die_rot: vec4, die_vis: bool) -> vec3 {
     const aspect = screen.x / max(screen.y, 1.0);
-    const uv_x = (fc.x / screen.x) * 2.0 - 1.0;
-    const uv_y = 1.0 - (fc.y / screen.y) * 2.0; // flip Vulkan Y-down
+    const uv_x = (fc_x / screen.x) * 2.0 - 1.0;
+    const uv_y = 1.0 - (fc_y / screen.y) * 2.0; // flip Vulkan Y-down
     const fov = 0.41421356; // tan(45 deg / 2)
 
     const ro = vec3(0.0, 3.1, 6.2);
@@ -548,6 +542,23 @@ proc rtx_frag() {
         const wn = q_rot(die_rot, ln);
         set color = rtx_shade_die(wp, lp, ln, wn, -rd);
     };
+
+    return color;
+}
+
+proc rtx_frag() {
+    const fc = frag_coord();
+    const screen = push_vec4(0);
+    const die_pos = push_vec4(16).xyz;
+    const die_rot = push_vec4(32);
+    const die_vis = screen.z > 0.5;
+
+    // 2x2 rotated-grid supersampling (4x SSAA) for smooth ray-traced edges
+    const c0 = rtx_sample(fc.x - 0.125, fc.y - 0.375, screen, die_pos, die_rot, die_vis);
+    const c1 = rtx_sample(fc.x + 0.375, fc.y - 0.125, screen, die_pos, die_rot, die_vis);
+    const c2 = rtx_sample(fc.x - 0.375, fc.y + 0.125, screen, die_pos, die_rot, die_vis);
+    const c3 = rtx_sample(fc.x + 0.125, fc.y + 0.375, screen, die_pos, die_rot, die_vis);
+    const color = (c0 + c1 + c2 + c3) * 0.25;
 
     const tm = color / (color + vec3(1.0, 1.0, 1.0));
     const g = 1.0 / 2.2;
