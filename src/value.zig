@@ -1,0 +1,92 @@
+const std = @import("std");
+
+pub const Builtin = enum {
+    print,
+    println,
+    len,
+    type_of,
+    log,
+};
+
+pub const StructField = struct {
+    name: []const u8,
+    value: Value,
+};
+
+pub const Value = union(enum) {
+    unit,
+    int: i128,
+    float: f64,
+    bool: bool,
+    string: []const u8,
+    tuple: []const Value,
+    struct_val: []const StructField,
+    builtin: Builtin,
+
+    pub fn typeName(self: Value) []const u8 {
+        return switch (self) {
+            .unit => "unit",
+            .int => "int",
+            .float => "float",
+            .bool => "bool",
+            .string => "string",
+            .tuple => "tuple",
+            .struct_val => "struct",
+            .builtin => "builtin",
+        };
+    }
+
+    pub fn format(self: Value, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        switch (self) {
+            .unit => try w.writeAll("()"),
+            .int => |v| try w.print("{d}", .{v}),
+            .float => |v| try w.print("{d}", .{v}),
+            .bool => |v| try w.writeAll(if (v) "true" else "false"),
+            .string => |s| try w.writeAll(s),
+            .tuple => |items| {
+                try w.writeByte('(');
+                for (items, 0..) |item, i| {
+                    if (i > 0) try w.writeAll(", ");
+                    try item.format(w);
+                }
+                try w.writeByte(')');
+            },
+            .struct_val => |fields| {
+                try w.writeByte('(');
+                for (fields, 0..) |f, i| {
+                    if (i > 0) try w.writeAll(", ");
+                    try w.print("{s} = ", .{f.name});
+                    try f.value.format(w);
+                }
+                try w.writeByte(')');
+            },
+            .builtin => |b| try w.print("<builtin:{s}>", .{@tagName(b)}),
+        }
+    }
+
+    pub fn eql(a: Value, b: Value) bool {
+        if (@as(std.meta.Tag(Value), a) != @as(std.meta.Tag(Value), b)) return false;
+        return switch (a) {
+            .unit => true,
+            .int => |v| v == b.int,
+            .float => |v| v == b.float,
+            .bool => |v| v == b.bool,
+            .string => |s| std.mem.eql(u8, s, b.string),
+            .tuple => |items| blk: {
+                if (items.len != b.tuple.len) break :blk false;
+                for (items, b.tuple) |x, y| {
+                    if (!x.eql(y)) break :blk false;
+                }
+                break :blk true;
+            },
+            .struct_val => |fields| blk: {
+                if (fields.len != b.struct_val.len) break :blk false;
+                for (fields, b.struct_val) |x, y| {
+                    if (!std.mem.eql(u8, x.name, y.name) or !x.value.eql(y.value)) break :blk false;
+                }
+                break :blk true;
+            },
+            .builtin => |bi| bi == b.builtin,
+        };
+    }
+};
