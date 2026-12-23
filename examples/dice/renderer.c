@@ -156,13 +156,19 @@ typedef struct {
     bool active;
     float age;
     float gain;
-    float f_die[4];
-    float d_die[4];
-    float f_tbl[2];
-    float d_tbl[2];
-    float phase[6];
-    float click_env;
-    float bp_prev;
+    float thud_f;
+    float thud_phase;
+    float crack_f;
+    float crack_phase;
+    // State-variable bandpass filter for plastic "tok/clack" noise burst
+    float bp_low;
+    float bp_band;
+    float bp_freq;
+    float bp_q;
+    float burst_env;
+    // Optional quiet secondary tap (die corner micro-chatter)
+    float tap2_time;
+    bool tap2_done;
 } ImpactVoice;
 
 static pthread_mutex_t g_audio_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -203,17 +209,19 @@ static void audio_trigger_impact(float speed, uint64_t now) {
     memset(v, 0, sizeof(*v));
     v->active = true;
     v->gain = gain;
-    float j = 0.90f + 0.22f * ((audio_noise() + 1.0f) * 0.5f);
-    // Hard resin/ivory die modal resonances
-    v->f_die[0] = 1140.0f * j; v->d_die[0] = 52.0f;
-    v->f_die[1] = 2390.0f * j; v->d_die[1] = 85.0f;
-    v->f_die[2] = 3920.0f * j; v->d_die[2] = 140.0f;
-    v->f_die[3] = 5810.0f * j; v->d_die[3] = 210.0f;
-    // Dense matte slate/wood table thud modes
-    float tj = 0.94f + 0.12f * ((audio_noise() + 1.0f) * 0.5f);
-    v->f_tbl[0] = 148.0f * tj; v->d_tbl[0] = 34.0f;
-    v->f_tbl[1] = 322.0f * tj; v->d_tbl[1] = 58.0f;
-    v->click_env = 1.0f;
+    float r1 = (audio_noise() + 1.0f) * 0.5f;
+    float r2 = (audio_noise() + 1.0f) * 0.5f;
+    // Short damped woody table thud (no ringing!)
+    v->thud_f = 135.0f + r1 * 85.0f;
+    // Tiny, heavily damped plastic body "tok" (only ~6-10 ms!)
+    v->crack_f = 520.0f + r2 * 420.0f;
+    // Bandpass noise center for crisp plastic-on-table clack
+    v->bp_freq = (950.0f + r1 * 1350.0f) / (float)AUDIO_SR;
+    v->bp_q = 0.38f + r2 * 0.25f; // wide, dry, non-ringy
+    v->burst_env = 1.0f;
+    // Subtle micro-chatter tap on stronger impacts (real corner bounce)
+    v->tap2_time = (gain > 0.25f) ? (0.005f + r2 * 0.007f) : 99.0f;
+    v->tap2_done = false;
     pthread_mutex_unlock(&g_audio_mu);
 }
 
@@ -253,27 +261,38 @@ static void *audio_thread_fn(void *arg) {
                 ImpactVoice *v = &g_voices[i];
                 if (!v->active) continue;
                 float sample = 0.0f;
-                for (int m = 0; m < 4; m++) {
-                    v->phase[m] += two_pi * v->f_die[m] * inv_sr;
-                    float amp = expf(-v->d_die[m] * v->age) * (m == 0 ? 0.34f : (m == 1 ? 0.24f : (m == 2 ? 0.14f : 0.08f)));
-                    sample += sinf(v->phase[m]) * amp;
+
+                // Subtle micro-chatter re-excites the short noise clack once
+                if (!v->tap2_done && v->age >= v->tap2_time) {
+                    v->tap2_done = true;
+                    v->burst_env = 0.42f;
                 }
-                for (int m = 0; m < 2; m++) {
-                    v->phase[4 + m] += two_pi * v->f_tbl[m] * inv_sr;
-                    float amp = expf(-v->d_tbl[m] * v->age) * (m == 0 ? 0.42f : 0.20f);
-                    sample += sinf(v->phase[4 + m]) * amp;
-                }
-                // Crisp 1.5 ms filtered-noise contact clack
-                if (v->click_env > 0.001f) {
+
+                // 1. Short, heavily damped woody table thud (~25 ms)
+                v->thud_phase += two_pi * v->thud_f * inv_sr;
+                float thud_env = expf(-105.0f * v->age);
+                sample += sinf(v->thud_phase) * thud_env * 0.48f;
+
+                // 2. Very short damped plastic "tok" (~8 ms, pitch drops quickly)
+                v->crack_phase += two_pi * v->crack_f * inv_sr;
+                float crack_env = expf(-340.0f * v->age);
+                sample += sinf(v->crack_phase) * crack_env * 0.30f;
+
+                // 3. Dry bandpass-filtered noise clack (real plastic-on-table impact)
+                if (v->burst_env > 0.002f) {
                     float n = audio_noise();
-                    float hp = n - v->bp_prev * 0.65f;
-                    v->bp_prev = n;
-                    sample += hp * v->click_env * 0.65f;
-                    v->click_env *= 0.962f;
+                    float f = two_pi * v->bp_freq;
+                    if (f > 0.65f) f = 0.65f;
+                    v->bp_low += f * v->bp_band;
+                    float high = n - v->bp_low - v->bp_q * v->bp_band;
+                    v->bp_band += f * high;
+                    sample += (v->bp_band * 1.15f + high * 0.25f) * v->burst_env;
+                    v->burst_env *= 0.986f; // ~2.5 ms decay @ 48 kHz
                 }
+
                 out += sample * v->gain;
                 v->age += inv_sr;
-                if (v->age > 0.26f) v->active = false;
+                if (v->age > 0.075f) v->active = false;
             }
 
             // Soft throw air whoosh
