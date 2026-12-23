@@ -94,6 +94,7 @@ const OpBitwiseXor: u16 = 198;
 const OpBitwiseAnd: u16 = 199;
 const OpNot: u16 = 200;
 const OpFwidth: u16 = 209;
+const OpLoopMerge: u16 = 246;
 const OpSelectionMerge: u16 = 247;
 const OpLabel: u16 = 248;
 const OpBranch: u16 = 249;
@@ -223,6 +224,10 @@ pub const SpirvEmitter = struct {
     inline_params: std.StringHashMapUnmanaged(SpirvVal) = .empty,
     // Pending `return` value captured while inlining a helper proc
     inline_return: ?SpirvVal = null,
+    // Active loop merge/continue labels for `break`/`continue`
+    loop_header_lbl: u32 = 0,
+    loop_merge_lbl: u32 = 0,
+    loop_continue_lbl: u32 = 0,
 
     pub fn init(allocator: std.mem.Allocator) SpirvEmitter {
         return .{ .allocator = allocator };
@@ -414,6 +419,7 @@ pub const SpirvEmitter = struct {
                 try self.collectPushFields(ie.then_branch);
                 if (ie.else_branch) |eb| try self.collectPushFields(eb);
             },
+            .loop_expr => |body| try self.collectPushFields(body),
             .ret => |vals| for (vals) |v| try self.collectPushFields(v),
             else => {},
         }
@@ -584,6 +590,50 @@ pub const SpirvEmitter = struct {
                     try self.emitInst(&self.func_body, OpBranch, &.{merge_lbl});
                 }
                 try self.emitInst(&self.func_body, OpLabel, &.{merge_lbl});
+                return null;
+            },
+            .loop_expr => |body| {
+                const header_lbl = self.allocId();
+                const body_lbl = self.allocId();
+                const cont_lbl = self.allocId();
+                const merge_lbl = self.allocId();
+                const prev_h = self.loop_header_lbl;
+                const prev_m = self.loop_merge_lbl;
+                const prev_c = self.loop_continue_lbl;
+                self.loop_header_lbl = header_lbl;
+                self.loop_merge_lbl = merge_lbl;
+                self.loop_continue_lbl = cont_lbl;
+
+                try self.emitInst(&self.func_body, OpBranch, &.{header_lbl});
+                try self.emitInst(&self.func_body, OpLabel, &.{header_lbl});
+                try self.emitInst(&self.func_body, OpLoopMerge, &.{ merge_lbl, cont_lbl, 0 });
+                try self.emitInst(&self.func_body, OpBranch, &.{body_lbl});
+                try self.emitInst(&self.func_body, OpLabel, &.{body_lbl});
+                _ = try self.emitExpr(body);
+                try self.emitInst(&self.func_body, OpBranch, &.{cont_lbl});
+                try self.emitInst(&self.func_body, OpLabel, &.{cont_lbl});
+                try self.emitInst(&self.func_body, OpBranch, &.{header_lbl});
+                try self.emitInst(&self.func_body, OpLabel, &.{merge_lbl});
+
+                self.loop_header_lbl = prev_h;
+                self.loop_merge_lbl = prev_m;
+                self.loop_continue_lbl = prev_c;
+                return null;
+            },
+            .brk => {
+                if (self.loop_merge_lbl != 0) {
+                    const dead_lbl = self.allocId();
+                    try self.emitInst(&self.func_body, OpBranch, &.{self.loop_merge_lbl});
+                    try self.emitInst(&self.func_body, OpLabel, &.{dead_lbl});
+                }
+                return null;
+            },
+            .cont => {
+                if (self.loop_continue_lbl != 0) {
+                    const dead_lbl = self.allocId();
+                    try self.emitInst(&self.func_body, OpBranch, &.{self.loop_continue_lbl});
+                    try self.emitInst(&self.func_body, OpLabel, &.{dead_lbl});
+                }
                 return null;
             },
             .field_access => |fa| {
@@ -857,7 +907,7 @@ pub const SpirvEmitter = struct {
                     for (c.args) |arg| {
                         if (try self.emitExpr(arg.value)) |av| try arg_vals.append(self.allocator, av);
                     }
-                    if (arg_vals.items.len > 0) {
+                    if (arg_vals.items.len == c.args.len and arg_vals.items.len > 0) {
                         const out_type = if (ext_inst == GLSL_Length) self.t_f32 else arg_vals.items[0].type_id;
                         const res = self.allocId();
                         var ops: std.ArrayListUnmanaged(u32) = .empty;
@@ -914,18 +964,20 @@ pub const SpirvEmitter = struct {
 
                 // ---- Inline helper Hashed proc calls ----
                 if (self.findHelper(name)) |hp| {
-                    const saved_params = self.inline_params;
-                    const saved_ret = self.inline_return;
-                    const saved_vars_len = self.vars.items.len;
-                    self.inline_params = .empty;
-                    self.inline_return = null;
+                    // Evaluate call arguments in the CALLER's scope before swapping inline_params!
+                    var new_params: std.StringHashMapUnmanaged(SpirvVal) = .empty;
                     for (hp.proc_lit.params, 0..) |p, i| {
                         if (i < c.args.len) {
                             if (try self.emitExpr(c.args[i].value)) |av| {
-                                try self.inline_params.put(self.allocator, p.name, av);
+                                try new_params.put(self.allocator, p.name, av);
                             }
                         }
                     }
+                    const saved_params = self.inline_params;
+                    const saved_ret = self.inline_return;
+                    const saved_vars_len = self.vars.items.len;
+                    self.inline_params = new_params;
+                    self.inline_return = null;
                     const body_res = try self.emitExpr(hp.proc_lit.body);
                     const ret_val = self.inline_return orelse body_res;
                     self.inline_params = saved_params;
