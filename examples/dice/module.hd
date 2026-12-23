@@ -1,47 +1,12 @@
 // Official Hashed Example: Vulkan + Wayland 3D Rounded-Corner Dice
-// Build: hashed examples/dice -o /tmp/hashed_dice
-// Run:   /tmp/hashed_dice
+// Build: hashed examples/dice -o dice
+// Run:   ./dice
 
 link "libvulkan.so.1";
 link "libwayland-client.so.0";
+link "./examples/dice/libdice_renderer.so";
 
-const HUD_LINE_1 = "LEFT CLICK: DROP & ROLL DICE";
-const HUD_LINE_2 = "RIGHT CLICK: RESET";
-
-const vk_lib = dynlib_open("libvulkan.so.1");
-const wl_lib = dynlib_open("libwayland-client.so.0");
-
-// Query live Vulkan API version
-const vkEnumerateInstanceVersion = dynlib_sym(vk_lib, "vkEnumerateInstanceVersion");
-const ver_ptr = alloc_buf(4);
-assert dynlib_call(vkEnumerateInstanceVersion, ver_ptr) == 0, "vkEnumerateInstanceVersion failed";
-const vk_ver = read_i32(ver_ptr);
-const vk_major = (vk_ver / 4194304) and 127;
-const vk_minor = (vk_ver / 4096) and 1023;
-const vk_patch = vk_ver and 4095;
-
-// Connect to live Wayland display
-const wl_display_connect = dynlib_sym(wl_lib, "wl_display_connect");
-const wl_display_disconnect = dynlib_sym(wl_lib, "wl_display_disconnect");
-const dpy = dynlib_call(wl_display_connect, 0);
-assert dpy != 0, "wl_display_connect failed";
-dynlib_call(wl_display_disconnect, dpy);
-
-// State machine demo: READY -> ROLLING -> SETTLED (left click does not reset until right click)
-var state = STATE_READY;
-const face1 = roll_die_face();
-set state = STATE_ROLLING;
-// Simulate a drop bounce until resting at y = 0.5
-const settled_y = sim_step_height(2.0, -1.5, 0.25);
-set state = STATE_SETTLED;
-
-// Right click resets back to READY so next left click can roll again
-set state = STATE_READY;
-const face2 = roll_die_face();
-const face3 = roll_die_face();
-
-println("Hashed Official Example: Vulkan + Wayland Rounded-Corner Dice");
-println("Vulkan ${vk_major}.${vk_minor}.${vk_patch} | Wayland connected | Die corners: ${DIE_CORNER_COUNT} (radius=0.12)");
-println("Rolls: ${face1}, ${face2}, ${face3} | Settled y check passed");
-println(HUD_LINE_1);
-println(HUD_LINE_2);
+const rlib = dynlib_open("./examples/dice/libdice_renderer.so");
+const hashed_dice_run = dynlib_sym(rlib, "hashed_dice_run");
+const rc = dynlib_call(hashed_dice_run);
+assert rc == 0, "dice renderer failed";
