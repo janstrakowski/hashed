@@ -40,6 +40,7 @@ const Local = struct {
     slot: i32, // negative offset in bytes from rbp: [rbp + slot]
     is_string: bool = false,
     str_len_slot: i32 = 0,
+    is_float: bool = false,
     is_array: bool = false,
     arr_len: usize = 0,
     struct_fields: []const []const u8 = &.{},
@@ -98,6 +99,7 @@ pub const Emitter = struct {
     // Tracks whether the most recently emitted expression produced a string (len in rcx)
     last_is_string: bool = false,
     last_str_len_static: ?usize = null,
+    last_is_float: bool = false,
     last_is_array: bool = false,
     last_arr_len: usize = 0,
     last_struct_fields: []const []const u8 = &.{},
@@ -527,6 +529,7 @@ pub const Emitter = struct {
     pub fn emitExpr(self: *Emitter, expr: *const ast.Expr) CodegenError!void {
         self.last_is_string = false;
         self.last_str_len_static = null;
+        self.last_is_float = false;
         self.last_is_array = false;
         self.last_arr_len = 0;
         self.last_struct_fields = &.{};
@@ -545,9 +548,10 @@ pub const Emitter = struct {
                 try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
             },
             .float_lit => |v| {
-                const iv: i64 = @intFromFloat(v);
-                try self.emitMovRaxImm64(@bitCast(iv));
+                const bits: u64 = @bitCast(v);
+                try self.emitMovRaxImm64(bits);
                 try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                self.last_is_float = true;
             },
             .comptime_expr => {
                 if (self.comptime_values.get(expr)) |cv| {
@@ -599,6 +603,9 @@ pub const Emitter = struct {
                 if (loc.is_string) {
                     try self.emitLoadRcxSlot(loc.str_len_slot);
                     self.last_is_string = true;
+                }
+                if (loc.is_float) {
+                    self.last_is_float = true;
                 }
                 if (loc.is_array) {
                     self.last_is_array = true;
@@ -708,12 +715,14 @@ pub const Emitter = struct {
                 }
                 try self.emitExpr(d.value);
                 const is_str = self.last_is_string;
+                const is_flt = self.last_is_float;
                 const is_arr = self.last_is_array;
                 const arr_len = self.last_arr_len;
                 const sf = self.last_struct_fields;
                 const loc = try self.allocLocal(d.name, is_str);
                 for (self.locals.items) |*l| {
                     if (std.mem.eql(u8, l.name, d.name)) {
+                        l.is_float = is_flt;
                         l.is_array = is_arr;
                         l.arr_len = arr_len;
                         l.struct_fields = sf;
@@ -741,12 +750,14 @@ pub const Emitter = struct {
                     try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
                 }
                 const is_str = self.last_is_string;
+                const is_flt = self.last_is_float;
                 const is_arr = self.last_is_array;
                 const arr_len = self.last_arr_len;
                 const sf = self.last_struct_fields;
                 const loc = try self.allocLocal(d.name, is_str);
                 for (self.locals.items) |*l| {
                     if (std.mem.eql(u8, l.name, d.name)) {
+                        l.is_float = is_flt;
                         l.is_array = is_arr;
                         l.arr_len = arr_len;
                         l.struct_fields = sf;
@@ -813,11 +824,56 @@ pub const Emitter = struct {
             },
             .binary => |b| {
                 try self.emitExpr(b.left);
+                const left_flt = self.last_is_float;
                 try self.emit(0x50); // push rax
                 try self.emitExpr(b.right);
+                const right_flt = self.last_is_float;
                 try self.emitBytes(&.{ 0x48, 0x89, 0xC1 }); // mov rcx, rax (right)
                 try self.emit(0x58); // pop rax (left)
                 try self.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+
+                if ((left_flt or right_flt) and switch (b.op) {
+                    .add, .sub, .mul, .div, .lt, .gt, .lte, .gte, .eq, .neq => true,
+                    else => false,
+                }) {
+                    // Convert operands to xmm0 (left) and xmm1 (right)
+                    if (left_flt) {
+                        try self.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x6E, 0xC0 }); // movq xmm0, rax
+                    } else {
+                        try self.emitBytes(&.{ 0xF2, 0x48, 0x0F, 0x2A, 0xC0 }); // cvtsi2sd xmm0, rax
+                    }
+                    if (right_flt) {
+                        try self.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x6E, 0xC9 }); // movq xmm1, rcx
+                    } else {
+                        try self.emitBytes(&.{ 0xF2, 0x48, 0x0F, 0x2A, 0xC9 }); // cvtsi2sd xmm1, rcx
+                    }
+                    switch (b.op) {
+                        .add => try self.emitBytes(&.{ 0xF2, 0x0F, 0x58, 0xC1 }), // addsd xmm0, xmm1
+                        .sub => try self.emitBytes(&.{ 0xF2, 0x0F, 0x5C, 0xC1 }), // subsd xmm0, xmm1
+                        .mul => try self.emitBytes(&.{ 0xF2, 0x0F, 0x59, 0xC1 }), // mulsd xmm0, xmm1
+                        .div => try self.emitBytes(&.{ 0xF2, 0x0F, 0x5E, 0xC1 }), // divsd xmm0, xmm1
+                        .eq, .neq, .lt, .gt, .lte, .gte => {
+                            try self.emitBytes(&.{ 0x66, 0x0F, 0x2E, 0xC1 }); // ucomisd xmm0, xmm1
+                            const setcc: u8 = switch (b.op) {
+                                .eq => 0x94, // sete
+                                .neq => 0x95, // setne
+                                .lt => 0x92, // setb
+                                .gt => 0x97, // seta
+                                .lte => 0x96, // setbe
+                                .gte => 0x93, // setae
+                                else => unreachable,
+                            };
+                            try self.emitBytes(&.{ 0x0F, setcc, 0xC0 }); // setcc al
+                            try self.emitBytes(&.{ 0x48, 0x0F, 0xB6, 0xC0 }); // movzx rax, al
+                            self.last_is_float = false;
+                            return;
+                        },
+                        else => unreachable,
+                    }
+                    try self.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x7E, 0xC0 }); // movq rax, xmm0
+                    self.last_is_float = true;
+                    return;
+                }
 
                 switch (b.op) {
                     .add => try self.emitBytes(&.{ 0x48, 0x01, 0xC8 }), // add rax, rcx
@@ -1145,11 +1201,99 @@ pub const Emitter = struct {
                         self.last_is_string = false;
                         return;
                     }
+                    if (std.mem.eql(u8, name, "read_u8")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emitBytes(&.{ 0x48, 0x0F, 0xB6, 0x00 }); // movzx rax, byte ptr [rax]
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        return;
+                    }
                     if (std.mem.eql(u8, name, "read_i32")) {
                         try self.emitExpr(c.args[0].value);
                         try self.emitBytes(&.{ 0x48, 0x63, 0x00 }); // movsxd rax, dword ptr [rax]
                         try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
                         self.last_is_string = false;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "read_u32")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emitBytes(&.{ 0x8B, 0x00 }); // mov eax, dword ptr [rax] (zero-extends to rax)
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "read_u64")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emitBytes(&.{ 0x48, 0x8B, 0x00 }); // mov rax, qword ptr [rax]
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "read_f32")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emitBytes(&.{ 0xF3, 0x0F, 0x10, 0x00 }); // movss xmm0, [rax]
+                        try self.emitBytes(&.{ 0xF3, 0x0F, 0x5A, 0xC0 }); // cvtss2sd xmm0, xmm0
+                        try self.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x7E, 0xC0 }); // movq rax, xmm0
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        self.last_is_float = true;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "write_u8") or std.mem.eql(u8, name, "write_i32") or
+                        std.mem.eql(u8, name, "write_u32") or std.mem.eql(u8, name, "write_u64"))
+                    {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emit(0x50); // push ptr
+                        try self.emitExpr(c.args[1].value);
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC1 }); // mov rcx, val
+                        try self.emit(0x58); // pop rax (ptr)
+                        if (std.mem.eql(u8, name, "write_u8")) {
+                            try self.emitBytes(&.{ 0x88, 0x08 }); // mov byte ptr [rax], cl
+                        } else if (std.mem.eql(u8, name, "write_i32") or std.mem.eql(u8, name, "write_u32")) {
+                            try self.emitBytes(&.{ 0x89, 0x08 }); // mov dword ptr [rax], ecx
+                        } else {
+                            try self.emitBytes(&.{ 0x48, 0x89, 0x08 }); // mov qword ptr [rax], rcx
+                        }
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "write_f32")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emit(0x50); // push ptr
+                        try self.emitExpr(c.args[1].value);
+                        const val_is_flt = self.last_is_float;
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC1 }); // mov rcx, val
+                        try self.emit(0x58); // pop rax (ptr)
+                        if (val_is_flt) {
+                            try self.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x6E, 0xC1 }); // movq xmm0, rcx
+                        } else {
+                            try self.emitBytes(&.{ 0xF2, 0x48, 0x0F, 0x2A, 0xC1 }); // cvtsi2sd xmm0, rcx
+                        }
+                        try self.emitBytes(&.{ 0xF2, 0x0F, 0x5A, 0xC0 }); // cvtsd2ss xmm0, xmm0
+                        try self.emitBytes(&.{ 0xF3, 0x0F, 0x11, 0x00 }); // movss dword ptr [rax], xmm0
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "memcpy_raw")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emit(0x50); // push dst
+                        try self.emitExpr(c.args[1].value);
+                        try self.emit(0x50); // push src
+                        try self.emitExpr(c.args[2].value);
+                        try self.emitBytes(&.{ 0x48, 0x89, 0xC1 }); // mov rcx, len
+                        try self.emit(0x5E); // pop rsi (src)
+                        try self.emit(0x5F); // pop rdi (dst)
+                        try self.emitBytes(&.{ 0xF3, 0xA4 }); // rep movsb
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "proc_ptr")) {
+                        if (c.args.len == 1 and c.args[0].value.* == .ident) {
+                            if (self.findProc(c.args[0].value.ident)) |pd| {
+                                // lea rax, [rip + rel32] -> patched to pd.label
+                                try self.emitBytes(&.{ 0x48, 0x8D, 0x05 });
+                                try self.emitRel32Patch(pd.label);
+                                try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                                return;
+                            }
+                        }
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
                         return;
                     }
                     if (std.mem.eql(u8, name, "read_stdin")) {
@@ -1880,6 +2024,24 @@ fn appendSLEB128(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator
     }
 }
 
+fn emitModuleRecursive(emitter: *Emitter, allocator: std.mem.Allocator, mod: *const module.Module) !void {
+    for (mod.children) |child| {
+        if (!child.module.is_c) {
+            try emitModuleRecursive(emitter, allocator, child.module);
+        }
+    }
+    if (mod.program) |prog| {
+        for (prog.links) |l| {
+            try emitter.needed_libs.append(allocator, l.spec);
+        }
+        for (prog.exprs, 0..) |expr, i| {
+            emitter.next_debug_line = @intCast(i + 1);
+            try emitter.recordLine(@intCast(i + 1));
+            try emitter.emitExpr(expr);
+        }
+    }
+}
+
 pub fn compileModuleToElf64(
     allocator: std.mem.Allocator,
     mod: *const module.Module,
@@ -1908,16 +2070,7 @@ pub fn compileModuleToElf64(
     // Emit runtime decimal integer printing helper
     try emitter.emitPrintIntHelper();
 
-    if (mod.program) |prog| {
-        for (prog.links) |l| {
-            try emitter.needed_libs.append(allocator, l.spec);
-        }
-        for (prog.exprs, 0..) |expr, i| {
-            emitter.next_debug_line = @intCast(i + 1);
-            try emitter.recordLine(@intCast(i + 1));
-            try emitter.emitExpr(expr);
-        }
-    }
+    try emitModuleRecursive(&emitter, allocator, mod);
 
     // Exit cleanly with status 0
     try emitter.emitExit(0);
