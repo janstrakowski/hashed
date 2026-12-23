@@ -315,7 +315,7 @@ pub const Parser = struct {
         switch (self.peek().tag) {
             .bang => {
                 _ = self.advance();
-                const inner = try self.parseUnary();
+                const inner = try self.parseExpr();
                 return self.allocExpr(.{ .comptime_expr = inner });
             },
             .kw_not => {
