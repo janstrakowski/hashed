@@ -117,7 +117,7 @@ pub const Evaluator = struct {
         };
     }
 
-    fn initGlobals(env: *Env) !void {
+    pub fn initGlobals(env: *Env) !void {
         try env.define("print", .{ .builtin = .print }, true, true);
         try env.define("println", .{ .builtin = .println }, true, true);
         try env.define("len", .{ .builtin = .len }, true, true);
@@ -128,6 +128,12 @@ pub const Evaluator = struct {
     }
 
     pub fn runProgram(self: *Evaluator, prog: ast.Program) EvalError!Value {
+        const rt_env = try self.allocEnv(null);
+        try initGlobals(rt_env);
+        return self.runProgramInEnv(prog, rt_env);
+    }
+
+    pub fn runProgramInEnv(self: *Evaluator, prog: ast.Program, rt_env: *Env) EvalError!Value {
         // 1. Run global build { ... } blocks at compile time
         for (prog.build_blocks) |bb| {
             const build_env = try self.allocEnv(null);
@@ -149,8 +155,6 @@ pub const Evaluator = struct {
         }
 
         // 3. Runtime evaluation pass
-        const rt_env = try self.allocEnv(null);
-        try initGlobals(rt_env);
         var last: Value = .unit;
         for (prog.exprs) |expr| {
             const res = try self.evalExpr(expr, rt_env);
@@ -164,7 +168,7 @@ pub const Evaluator = struct {
         return last;
     }
 
-    fn allocEnv(self: *Evaluator, parent: ?*Env) EvalError!*Env {
+    pub fn allocEnv(self: *Evaluator, parent: ?*Env) EvalError!*Env {
         const env = try self.allocator.create(Env);
         env.* = Env.init(self.allocator, parent);
         return env;
