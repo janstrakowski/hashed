@@ -450,14 +450,15 @@ proc rtx_trace_die(ro: vec3, rd: vec3, die_pos: vec3, die_rot: vec4) -> vec4 {
     var hit_t = -1.0;
     var i = 0;
     loop {
-        if i >= 56 { break; };
+        if i >= 64 { break; };
         const p = lro + lrd * t;
         const d = sdf_die(p);
-        if d < 0.0009 {
+        if d < 0.0004 {
             set hit_t = t;
             break;
         };
-        set t = t + d;
+        // Slight under-step near carved dimples eliminates concentric banding
+        set t = t + d * 0.92;
         if t > 22.0 { break; };
         set i = i + 1;
     };
@@ -478,17 +479,21 @@ proc rtx_shade_die(wp: vec3, lp: vec3, ln: vec3, wn: vec3, view_dir: vec3) -> ve
     const face_z = select(lp.z > 0.0, 3, 4);
     const face = select(is_y, face_y, select(is_x, face_x, face_z));
 
-    // Exact concave dimple detection: carved points lie strictly inside the flat face
+    // Exact carved dimple mask: hit point lies ON the sphere (d_pip ~ 0) AND strictly below the flat face
     const d_pip = sdf_pips(lp);
-    const pip = 1.0 - smoothstep(-0.002, 0.004, d_pip);
     const face_coord = select(is_y, apy, select(is_x, apx, apz));
-    // Deep cavity ambient occlusion darkens the bottom of every carved dimple
-    const cavity_depth = clamp((0.5 - face_coord) / 0.042, 0.0, 1.0);
-    const cavity_ao = mix(1.0, mix(0.72, 0.22, cavity_depth), pip);
+    const recess = 0.5 - face_coord;
+    const on_sphere = 1.0 - smoothstep(0.0012, 0.0040, d_pip);
+    const below_face = smoothstep(0.0002, 0.0018, recess);
+    const pip = on_sphere * below_face;
+
+    // Deep cavity ambient occlusion darkens the carved bowl cleanly without banding
+    const cavity_depth = clamp(recess / 0.042, 0.0, 1.0);
+    const cavity_ao = mix(1.0, mix(0.65, 0.18, cavity_depth), pip);
 
     const ivory = vec3(0.94, 0.91, 0.85);
-    const red_pip = vec3(0.58, 0.035, 0.035);
-    const black_pip = vec3(0.012, 0.012, 0.016);
+    const red_pip = vec3(0.56, 0.03, 0.03);
+    const black_pip = vec3(0.006, 0.006, 0.008);
     const pip_col = select(face == 1, red_pip, black_pip);
     const albedo = mix(ivory, pip_col, vec3(pip, pip, pip));
 
@@ -503,11 +508,11 @@ proc rtx_shade_die(wp: vec3, lp: vec3, ln: vec3, wn: vec3, view_dir: vec3) -> ve
     const li = cone * atten * 3.5;
 
     const ndl = max(dot(wn, L), 0.0);
-    // Sharp glossy ivory highlight, matte non-reflective ink inside the carved pips
-    const spec_pow = mix(96.0, 20.0, pip);
-    const spec_str = mix(0.90, 0.025, pip);
+    // Glossy ivory surface, completely matte light-absorbing ink inside carved dimples
+    const spec_pow = mix(96.0, 12.0, pip);
+    const spec_str = mix(0.90, 0.0, pip);
     const spec = pow(max(dot(wn, H), 0.0), spec_pow) * spec_str;
-    const fresnel = pow(1.0 - max(dot(wn, view_dir), 0.0), 4.0) * mix(0.30, 0.03, pip);
+    const fresnel = pow(1.0 - max(dot(wn, view_dir), 0.0), 4.0) * mix(0.30, 0.0, pip);
     const spot_col = vec3(1.0, 0.96, 0.90);
     const amb = albedo * vec3(0.015, 0.016, 0.024) * cavity_ao;
     const rim = vec3(0.60, 0.68, 0.82) * (fresnel * (0.25 + li * 0.50) * cavity_ao);
