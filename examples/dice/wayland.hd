@@ -1,0 +1,392 @@
+// Pure-Hashed Wayland client + xdg-shell protocol definitions and listeners.
+// Completely replaces xdg-shell-protocol.c and xdg-shell-client-protocol.h.
+
+link "libwayland-client.so.0";
+link "libc.so.6";
+
+const wl_lib_handle = dynlib_open("libwayland-client.so.0");
+const wl_libc_handle = dynlib_open("libc.so.6");
+const wl_strcmp = dynlib_sym(wl_libc_handle, "strcmp");
+
+const wl_fn_connect = dynlib_sym(wl_lib_handle, "wl_display_connect");
+const wl_fn_disconnect = dynlib_sym(wl_lib_handle, "wl_display_disconnect");
+const wl_fn_get_fd = dynlib_sym(wl_lib_handle, "wl_display_get_fd");
+const wl_fn_dispatch_pending = dynlib_sym(wl_lib_handle, "wl_display_dispatch_pending");
+const wl_fn_flush = dynlib_sym(wl_lib_handle, "wl_display_flush");
+const wl_fn_roundtrip = dynlib_sym(wl_lib_handle, "wl_display_roundtrip");
+const wl_fn_prepare_read = dynlib_sym(wl_lib_handle, "wl_display_prepare_read");
+const wl_fn_read_events = dynlib_sym(wl_lib_handle, "wl_display_read_events");
+const wl_fn_marshal_flags = dynlib_sym(wl_lib_handle, "wl_proxy_marshal_flags");
+const wl_fn_add_listener = dynlib_sym(wl_lib_handle, "wl_proxy_add_listener");
+const wl_fn_get_version = dynlib_sym(wl_lib_handle, "wl_proxy_get_version");
+const wl_fn_proxy_destroy = dynlib_sym(wl_lib_handle, "wl_proxy_destroy");
+
+const wl_iface_registry = dynlib_sym(wl_lib_handle, "wl_registry_interface");
+const wl_iface_compositor = dynlib_sym(wl_lib_handle, "wl_compositor_interface");
+const wl_iface_surface = dynlib_sym(wl_lib_handle, "wl_surface_interface");
+const wl_iface_seat = dynlib_sym(wl_lib_handle, "wl_seat_interface");
+const wl_iface_pointer = dynlib_sym(wl_lib_handle, "wl_pointer_interface");
+const wl_iface_output = dynlib_sym(wl_lib_handle, "wl_output_interface");
+
+// Core Wayland & xdg-shell opcodes / constants
+const WL_OP_GET_REGISTRY = 1;
+const WL_OP_REGISTRY_BIND = 0;
+const WL_OP_CREATE_SURFACE = 0;
+const WL_OP_SURFACE_COMMIT = 6;
+const WL_OP_SEAT_GET_POINTER = 0;
+const WL_CAP_POINTER = 1;
+const WL_BTN_LEFT = 0x110;
+const WL_BTN_RIGHT = 0x111;
+const WL_BTN_RELEASED = 0;
+const WL_BTN_PRESSED = 1;
+const WL_DESTROY_FLAG = 1;
+
+const XDG_OP_DESTROY = 0;
+const XDG_OP_WM_GET_SURFACE = 2;
+const XDG_OP_WM_PONG = 3;
+const XDG_OP_SURF_GET_TOPLEVEL = 1;
+const XDG_OP_SURF_ACK_CONFIG = 4;
+const XDG_OP_TL_SET_TITLE = 2;
+
+const SYS_POLL = 7;
+const POLLIN = 1;
+
+// wl_state_buf layout (80 bytes):
+// [0]=dpy, [8]=registry, [16]=compositor, [24]=wm_base, [32]=seat,
+// [40]=pointer, [48]=surface, [56]=xdg_surface, [64]=xdg_toplevel
+const wl_state_buf = alloc_buf(80);
+const wl_pollfd_buf = alloc_buf(8);
+
+// Pure-Hashed xdg_shell wl_interface / wl_message tables (x86_64 ABI)
+// wl_message: { name @0, signature @8, types @16 } (24 bytes)
+// wl_interface: { name @0, version @8, method_count @12, methods @16, event_count @24, events @32 } (40 bytes)
+const xdg_shell_types_buf = alloc_buf(26 * 8);
+const xdg_wm_base_reqs_buf = alloc_buf(4 * 24);
+const xdg_wm_base_evs_buf = alloc_buf(1 * 24);
+const xdg_wm_base_iface_buf = alloc_buf(40);
+const xdg_pos_reqs_buf = alloc_buf(10 * 24);
+const xdg_pos_iface_buf = alloc_buf(40);
+const xdg_surf_reqs_buf = alloc_buf(5 * 24);
+const xdg_surf_evs_buf = alloc_buf(1 * 24);
+const xdg_surf_iface_buf = alloc_buf(40);
+const xdg_tl_reqs_buf = alloc_buf(14 * 24);
+const xdg_tl_evs_buf = alloc_buf(4 * 24);
+const xdg_tl_iface_buf = alloc_buf(40);
+const xdg_pop_reqs_buf = alloc_buf(3 * 24);
+const xdg_pop_evs_buf = alloc_buf(3 * 24);
+const xdg_pop_iface_buf = alloc_buf(40);
+
+// Listener tables
+const wl_reg_listener_buf = alloc_buf(16);
+const wl_wm_listener_buf = alloc_buf(8);
+const wl_xs_listener_buf = alloc_buf(8);
+const wl_tl_listener_buf = alloc_buf(32);
+const wl_seat_listener_buf = alloc_buf(16);
+const wl_ptr_listener_buf = alloc_buf(72);
+
+proc wl_set_msg(base: ptr, idx: int, name: ptr, sig: ptr, types_ptr: ptr) {
+    const m = base + (idx * 24);
+    write_u64(m, name);
+    write_u64(m + 8, sig);
+    write_u64(m + 16, types_ptr);
+}
+
+proc wl_set_iface(iface: ptr, name: ptr, ver: int, mc: int, methods: ptr, ec: int) {
+    write_u64(iface, name);
+    write_i32(iface + 8, ver);
+    write_i32(iface + 12, mc);
+    write_u64(iface + 16, methods);
+    write_i32(iface + 24, ec);
+}
+
+proc wl_set_iface_events(iface: ptr, events: ptr) {
+    write_u64(iface + 32, events);
+}
+
+proc wl_init_xdg_interfaces() {
+    const t = xdg_shell_types_buf;
+    write_u64(t + 4 * 8, xdg_pos_iface_buf);
+    write_u64(t + 5 * 8, xdg_surf_iface_buf);
+    write_u64(t + 6 * 8, wl_iface_surface);
+    write_u64(t + 7 * 8, xdg_tl_iface_buf);
+    write_u64(t + 8 * 8, xdg_pop_iface_buf);
+    write_u64(t + 9 * 8, xdg_surf_iface_buf);
+    write_u64(t + 10 * 8, xdg_pos_iface_buf);
+    write_u64(t + 11 * 8, xdg_tl_iface_buf);
+    write_u64(t + 12 * 8, wl_iface_seat);
+    write_u64(t + 16 * 8, wl_iface_seat);
+    write_u64(t + 18 * 8, wl_iface_seat);
+    write_u64(t + 21 * 8, wl_iface_output);
+    write_u64(t + 22 * 8, wl_iface_seat);
+    write_u64(t + 24 * 8, xdg_pos_iface_buf);
+
+    wl_set_msg(xdg_wm_base_reqs_buf, 0, "destroy", "", t);
+    wl_set_msg(xdg_wm_base_reqs_buf, 1, "create_positioner", "n", t + 4 * 8);
+    wl_set_msg(xdg_wm_base_reqs_buf, 2, "get_xdg_surface", "no", t + 5 * 8);
+    wl_set_msg(xdg_wm_base_reqs_buf, 3, "pong", "u", t);
+    wl_set_msg(xdg_wm_base_evs_buf, 0, "ping", "u", t);
+    wl_set_iface(xdg_wm_base_iface_buf, "xdg_wm_base", 7, 4, xdg_wm_base_reqs_buf, 1);
+    wl_set_iface_events(xdg_wm_base_iface_buf, xdg_wm_base_evs_buf);
+
+    wl_set_msg(xdg_pos_reqs_buf, 0, "destroy", "", t);
+    wl_set_msg(xdg_pos_reqs_buf, 1, "set_size", "ii", t);
+    wl_set_msg(xdg_pos_reqs_buf, 2, "set_anchor_rect", "iiii", t);
+    wl_set_msg(xdg_pos_reqs_buf, 3, "set_anchor", "u", t);
+    wl_set_msg(xdg_pos_reqs_buf, 4, "set_gravity", "u", t);
+    wl_set_msg(xdg_pos_reqs_buf, 5, "set_constraint_adjustment", "u", t);
+    wl_set_msg(xdg_pos_reqs_buf, 6, "set_offset", "ii", t);
+    wl_set_msg(xdg_pos_reqs_buf, 7, "set_reactive", "3", t);
+    wl_set_msg(xdg_pos_reqs_buf, 8, "set_parent_size", "3ii", t);
+    wl_set_msg(xdg_pos_reqs_buf, 9, "set_parent_configure", "3u", t);
+    wl_set_iface(xdg_pos_iface_buf, "xdg_positioner", 7, 10, xdg_pos_reqs_buf, 0);
+    wl_set_iface_events(xdg_pos_iface_buf, 0);
+
+    wl_set_msg(xdg_surf_reqs_buf, 0, "destroy", "", t);
+    wl_set_msg(xdg_surf_reqs_buf, 1, "get_toplevel", "n", t + 7 * 8);
+    wl_set_msg(xdg_surf_reqs_buf, 2, "get_popup", "n?oo", t + 8 * 8);
+    wl_set_msg(xdg_surf_reqs_buf, 3, "set_window_geometry", "iiii", t);
+    wl_set_msg(xdg_surf_reqs_buf, 4, "ack_configure", "u", t);
+    wl_set_msg(xdg_surf_evs_buf, 0, "configure", "u", t);
+    wl_set_iface(xdg_surf_iface_buf, "xdg_surface", 7, 5, xdg_surf_reqs_buf, 1);
+    wl_set_iface_events(xdg_surf_iface_buf, xdg_surf_evs_buf);
+
+    wl_set_msg(xdg_tl_reqs_buf, 0, "destroy", "", t);
+    wl_set_msg(xdg_tl_reqs_buf, 1, "set_parent", "?o", t + 11 * 8);
+    wl_set_msg(xdg_tl_reqs_buf, 2, "set_title", "s", t);
+    wl_set_msg(xdg_tl_reqs_buf, 3, "set_app_id", "s", t);
+    wl_set_msg(xdg_tl_reqs_buf, 4, "show_window_menu", "ouii", t + 12 * 8);
+    wl_set_msg(xdg_tl_reqs_buf, 5, "move", "ou", t + 16 * 8);
+    wl_set_msg(xdg_tl_reqs_buf, 6, "resize", "ouu", t + 18 * 8);
+    wl_set_msg(xdg_tl_reqs_buf, 7, "set_max_size", "ii", t);
+    wl_set_msg(xdg_tl_reqs_buf, 8, "set_min_size", "ii", t);
+    wl_set_msg(xdg_tl_reqs_buf, 9, "set_maximized", "", t);
+    wl_set_msg(xdg_tl_reqs_buf, 10, "unset_maximized", "", t);
+    wl_set_msg(xdg_tl_reqs_buf, 11, "set_fullscreen", "?o", t + 21 * 8);
+    wl_set_msg(xdg_tl_reqs_buf, 12, "unset_fullscreen", "", t);
+    wl_set_msg(xdg_tl_reqs_buf, 13, "set_minimized", "", t);
+    wl_set_msg(xdg_tl_evs_buf, 0, "configure", "iia", t);
+    wl_set_msg(xdg_tl_evs_buf, 1, "close", "", t);
+    wl_set_msg(xdg_tl_evs_buf, 2, "configure_bounds", "4ii", t);
+    wl_set_msg(xdg_tl_evs_buf, 3, "wm_capabilities", "5a", t);
+    wl_set_iface(xdg_tl_iface_buf, "xdg_toplevel", 7, 14, xdg_tl_reqs_buf, 4);
+    wl_set_iface_events(xdg_tl_iface_buf, xdg_tl_evs_buf);
+
+    wl_set_msg(xdg_pop_reqs_buf, 0, "destroy", "", t);
+    wl_set_msg(xdg_pop_reqs_buf, 1, "grab", "ou", t + 22 * 8);
+    wl_set_msg(xdg_pop_reqs_buf, 2, "reposition", "3ou", t + 24 * 8);
+    wl_set_msg(xdg_pop_evs_buf, 0, "configure", "iiii", t);
+    wl_set_msg(xdg_pop_evs_buf, 1, "popup_done", "", t);
+    wl_set_msg(xdg_pop_evs_buf, 2, "repositioned", "3u", t);
+    wl_set_iface(xdg_pop_iface_buf, "xdg_popup", 7, 3, xdg_pop_reqs_buf, 3);
+    wl_set_iface_events(xdg_pop_iface_buf, xdg_pop_evs_buf);
+}
+
+// Wayland callbacks (SysV AMD64 ABI)
+proc cb_wm_base_ping(data: ptr, wm: ptr, serial: int) {
+    const ver = dynlib_call(wl_fn_get_version, wm);
+    dynlib_call(wl_fn_marshal_flags, wm, XDG_OP_WM_PONG, 0, ver, 0, serial);
+}
+
+proc cb_xdg_surface_configure(data: ptr, xs: ptr, serial: int) {
+    const ver = dynlib_call(wl_fn_get_version, xs);
+    dynlib_call(wl_fn_marshal_flags, xs, XDG_OP_SURF_ACK_CONFIG, 0, ver, 0, serial);
+    write_i32(ui_state_buf + 20, 1);
+}
+
+proc cb_xdg_toplevel_configure(data: ptr, tl: ptr, w_raw: int, h_raw: int, states: ptr) {
+    const w = sext32(w_raw);
+    const h = sext32(h_raw);
+    const cur_w = read_i32(ui_state_buf + 4);
+    const cur_h = read_i32(ui_state_buf + 8);
+    if check ((w > 0) and (h > 0) and ((w != cur_w) or (h != cur_h))) {
+        write_i32(ui_state_buf + 4, w);
+        write_i32(ui_state_buf + 8, h);
+        write_i32(ui_state_buf + 24, 1);
+    };
+}
+
+proc cb_xdg_toplevel_close(data: ptr, tl: ptr) {
+    write_i32(ui_state_buf + 16, 0);
+}
+
+proc cb_ptr_noop_6(a: int, b: int, c: int, d: int, e: int, f: int) {}
+proc cb_ptr_noop_4(a: int, b: int, c: int, d: int) {}
+proc cb_ptr_noop_5(a: int, b: int, c: int, d: int, e: int) {}
+proc cb_ptr_noop_2(a: int, b: int) {}
+proc cb_ptr_noop_3(a: int, b: int, c: int) {}
+
+proc cb_ptr_motion(d: ptr, p: ptr, t: int, sx_raw: int, sy_raw: int) {
+    const px = to_float(sext32(sx_raw)) / 256.0;
+    const py = to_float(sext32(sy_raw)) / 256.0;
+    write_f64(ui_state_buf + 32, px);
+    write_f64(ui_state_buf + 40, py);
+    if check (audio_is_dragging_vol() != 0) {
+        ui_set_volume_from_x(px);
+    };
+}
+
+proc cb_ptr_button(d: ptr, p: ptr, s: int, t: int, btn_raw: int, state_raw: int) {
+    const button = btn_raw and 0xFFFFFFFF;
+    const state = state_raw and 0xFFFFFFFF;
+    if check ((button == WL_BTN_LEFT) and (state == WL_BTN_RELEASED)) {
+        audio_set_dragging_vol(0);
+        return;
+    };
+    if check (state == WL_BTN_PRESSED) {
+        if check (button == WL_BTN_LEFT) {
+            const px = read_f64(ui_state_buf + 32);
+            const py = read_f64(ui_state_buf + 40);
+            const w = to_float(read_i32(ui_state_buf + 4));
+            if check (ui_hit_rtx_button(px, py, w) != 0) {
+                ui_toggle_rtx();
+            } else if check (ui_hit_speaker(px, py, w) != 0) {
+                audio_toggle_mute();
+            } else if check (ui_hit_volume_bars(px, py, w) != 0) {
+                audio_set_dragging_vol(1);
+                ui_set_volume_from_x(px);
+            } else {
+                dice_throw();
+            };
+        } else if check (button == WL_BTN_RIGHT) {
+            dice_reset();
+        };
+    };
+}
+
+proc cb_seat_capabilities(d: ptr, seat: ptr, caps_raw: int) {
+    const caps = caps_raw and 0xFFFFFFFF;
+    if check (((caps and WL_CAP_POINTER) != 0) and (read_u64(wl_state_buf + 40) == 0)) {
+        const ver = dynlib_call(wl_fn_get_version, seat);
+        const p = dynlib_call(wl_fn_marshal_flags, seat, WL_OP_SEAT_GET_POINTER, wl_iface_pointer, ver, 0, 0);
+        write_u64(wl_state_buf + 40, p);
+        dynlib_call(wl_fn_add_listener, p, wl_ptr_listener_buf, 0);
+    };
+}
+
+proc cb_registry_global(d: ptr, reg: ptr, id_raw: int, iface: ptr, ver_raw: int) {
+    const id = id_raw and 0xFFFFFFFF;
+    if check (dynlib_call(wl_strcmp, iface, "wl_compositor") == 0) {
+        const comp = dynlib_call(wl_fn_marshal_flags, reg, WL_OP_REGISTRY_BIND, wl_iface_compositor, 4, 0, id, read_u64(wl_iface_compositor), 4, 0);
+        write_u64(wl_state_buf + 16, comp);
+    } else if check (dynlib_call(wl_strcmp, iface, "xdg_wm_base") == 0) {
+        const wm = dynlib_call(wl_fn_marshal_flags, reg, WL_OP_REGISTRY_BIND, xdg_wm_base_iface_buf, 1, 0, id, read_u64(xdg_wm_base_iface_buf), 1, 0);
+        write_u64(wl_state_buf + 24, wm);
+        dynlib_call(wl_fn_add_listener, wm, wl_wm_listener_buf, 0);
+    } else if check (dynlib_call(wl_strcmp, iface, "wl_seat") == 0) {
+        const seat = dynlib_call(wl_fn_marshal_flags, reg, WL_OP_REGISTRY_BIND, wl_iface_seat, 1, 0, id, read_u64(wl_iface_seat), 1, 0);
+        write_u64(wl_state_buf + 32, seat);
+        dynlib_call(wl_fn_add_listener, seat, wl_seat_listener_buf, 0);
+    };
+}
+
+proc wl_window_init() -> int {
+    wl_init_xdg_interfaces();
+
+    write_u64(wl_reg_listener_buf, proc_ptr(cb_registry_global));
+    write_u64(wl_reg_listener_buf + 8, proc_ptr(cb_ptr_noop_3));
+    write_u64(wl_wm_listener_buf, proc_ptr(cb_wm_base_ping));
+    write_u64(wl_xs_listener_buf, proc_ptr(cb_xdg_surface_configure));
+    write_u64(wl_tl_listener_buf, proc_ptr(cb_xdg_toplevel_configure));
+    write_u64(wl_tl_listener_buf + 8, proc_ptr(cb_xdg_toplevel_close));
+    write_u64(wl_seat_listener_buf, proc_ptr(cb_seat_capabilities));
+    write_u64(wl_seat_listener_buf + 8, proc_ptr(cb_ptr_noop_3));
+    write_u64(wl_ptr_listener_buf + 0, proc_ptr(cb_ptr_noop_6));
+    write_u64(wl_ptr_listener_buf + 8, proc_ptr(cb_ptr_noop_4));
+    write_u64(wl_ptr_listener_buf + 16, proc_ptr(cb_ptr_motion));
+    write_u64(wl_ptr_listener_buf + 24, proc_ptr(cb_ptr_button));
+    write_u64(wl_ptr_listener_buf + 32, proc_ptr(cb_ptr_noop_5));
+    write_u64(wl_ptr_listener_buf + 40, proc_ptr(cb_ptr_noop_2));
+    write_u64(wl_ptr_listener_buf + 48, proc_ptr(cb_ptr_noop_3));
+    write_u64(wl_ptr_listener_buf + 56, proc_ptr(cb_ptr_noop_4));
+    write_u64(wl_ptr_listener_buf + 64, proc_ptr(cb_ptr_noop_4));
+
+    const dpy = dynlib_call(wl_fn_connect, 0);
+    if check (dpy == 0) {
+        println("Failed to connect to Wayland display");
+        return 1;
+    };
+    write_u64(wl_state_buf, dpy);
+
+    const dver = dynlib_call(wl_fn_get_version, dpy);
+    const reg = dynlib_call(wl_fn_marshal_flags, dpy, WL_OP_GET_REGISTRY, wl_iface_registry, dver, 0, 0);
+    write_u64(wl_state_buf + 8, reg);
+    dynlib_call(wl_fn_add_listener, reg, wl_reg_listener_buf, 0);
+    dynlib_call(wl_fn_roundtrip, dpy);
+
+    const comp = read_u64(wl_state_buf + 16);
+    const wm = read_u64(wl_state_buf + 24);
+    if check ((comp == 0) or (wm == 0)) {
+        println("Missing Wayland compositor or xdg_wm_base");
+        return 1;
+    };
+
+    const cver = dynlib_call(wl_fn_get_version, comp);
+    const surf = dynlib_call(wl_fn_marshal_flags, comp, WL_OP_CREATE_SURFACE, wl_iface_surface, cver, 0, 0);
+    write_u64(wl_state_buf + 48, surf);
+
+    const wmver = dynlib_call(wl_fn_get_version, wm);
+    const xs = dynlib_call(wl_fn_marshal_flags, wm, XDG_OP_WM_GET_SURFACE, xdg_surf_iface_buf, wmver, 0, 0, surf);
+    write_u64(wl_state_buf + 56, xs);
+    dynlib_call(wl_fn_add_listener, xs, wl_xs_listener_buf, 0);
+
+    const xsver = dynlib_call(wl_fn_get_version, xs);
+    const tl = dynlib_call(wl_fn_marshal_flags, xs, XDG_OP_SURF_GET_TOPLEVEL, xdg_tl_iface_buf, xsver, 0, 0);
+    write_u64(wl_state_buf + 64, tl);
+    dynlib_call(wl_fn_add_listener, tl, wl_tl_listener_buf, 0);
+
+    const tlver = dynlib_call(wl_fn_get_version, tl);
+    dynlib_call(wl_fn_marshal_flags, tl, XDG_OP_TL_SET_TITLE, 0, tlver, 0, "Hashed — 3D Rounded Dice");
+
+    const sver = dynlib_call(wl_fn_get_version, surf);
+    dynlib_call(wl_fn_marshal_flags, surf, WL_OP_SURFACE_COMMIT, 0, sver, 0);
+
+    loop {
+        if check ((read_i32(ui_state_buf + 20) != 0) or (read_i32(ui_state_buf + 16) == 0)) { break; };
+        dynlib_call(wl_fn_roundtrip, dpy);
+    };
+    return 0;
+}
+
+proc wl_window_poll() {
+    const dpy = read_u64(wl_state_buf);
+    dynlib_call(wl_fn_dispatch_pending, dpy);
+    dynlib_call(wl_fn_flush, dpy);
+    const fd = dynlib_call(wl_fn_get_fd, dpy);
+    write_i32(wl_pollfd_buf, fd);
+    write_i16(wl_pollfd_buf + 4, POLLIN);
+    write_i16(wl_pollfd_buf + 6, 0);
+    const pr = sext32(syscall(SYS_POLL, wl_pollfd_buf, 1, 0));
+    if check (pr > 0) {
+        if check (sext32(dynlib_call(wl_fn_prepare_read, dpy)) == 0) {
+            dynlib_call(wl_fn_read_events, dpy);
+            dynlib_call(wl_fn_dispatch_pending, dpy);
+        };
+    };
+}
+
+proc wl_window_destroy() {
+    const ptr_obj = read_u64(wl_state_buf + 40);
+    if check (ptr_obj != 0) { dynlib_call(wl_fn_proxy_destroy, ptr_obj); };
+    const tl = read_u64(wl_state_buf + 64);
+    if check (tl != 0) {
+        dynlib_call(wl_fn_marshal_flags, tl, XDG_OP_DESTROY, 0, dynlib_call(wl_fn_get_version, tl), WL_DESTROY_FLAG);
+    };
+    const xs = read_u64(wl_state_buf + 56);
+    if check (xs != 0) {
+        dynlib_call(wl_fn_marshal_flags, xs, XDG_OP_DESTROY, 0, dynlib_call(wl_fn_get_version, xs), WL_DESTROY_FLAG);
+    };
+    const surf = read_u64(wl_state_buf + 48);
+    if check (surf != 0) { dynlib_call(wl_fn_proxy_destroy, surf); };
+    const wm = read_u64(wl_state_buf + 24);
+    if check (wm != 0) {
+        dynlib_call(wl_fn_marshal_flags, wm, XDG_OP_DESTROY, 0, dynlib_call(wl_fn_get_version, wm), WL_DESTROY_FLAG);
+    };
+    const seat = read_u64(wl_state_buf + 32);
+    if check (seat != 0) { dynlib_call(wl_fn_proxy_destroy, seat); };
+    const comp = read_u64(wl_state_buf + 16);
+    if check (comp != 0) { dynlib_call(wl_fn_proxy_destroy, comp); };
+    const reg = read_u64(wl_state_buf + 8);
+    if check (reg != 0) { dynlib_call(wl_fn_proxy_destroy, reg); };
+    const dpy = read_u64(wl_state_buf);
+    if check (dpy != 0) { dynlib_call(wl_fn_disconnect, dpy); };
+}

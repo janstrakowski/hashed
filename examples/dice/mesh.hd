@@ -1,10 +1,10 @@
-// Procedural rounded-corner 6-sided die and ground plane mesh parameters.
+// Procedural rounded-corner 6-sided die and ground plane mesh generator in pure Hashed.
 
 const DIE_HALF_EXTENT = 0.5;
-const DIE_CORNER_RADIUS = 0.12;
-const DIE_SUBDIVISIONS = 6;
+const DIE_CORNER_RADIUS = 0.11;
+const DIE_SUBDIVISIONS = 18;
 const DIE_CORNER_COUNT = 8;
-const PLANE_HALF_EXTENT = 8.0;
+const PLANE_HALF_EXTENT = 32.0;
 const PLANE_Y = 0.0;
 
 // Opposite faces sum to 7 (1<->6, 2<->5, 3<->4).
@@ -14,3 +14,147 @@ const FACE_POS_X = 2;
 const FACE_NEG_X = 5;
 const FACE_POS_Z = 3;
 const FACE_NEG_Z = 4;
+
+// Mesh outputs stored in mesh_info_buf:
+// [0]=die_verts(ptr), [8]=die_vcount(u64), [16]=die_inds(ptr), [24]=die_icount(u64)
+// [32]=plane_verts(ptr), [40]=plane_inds(ptr)
+const mesh_info_buf = alloc_buf(48);
+const mesh_sqrt_fn = dynlib_sym(dynlib_open("libm.so.6"), "sqrt");
+
+proc mesh_clamp(x: float, lo: float, hi: float) -> float {
+    if check (x < lo) { return lo; };
+    if check (x > hi) { return hi; };
+    return x;
+}
+
+proc mesh_write_pos(buf: ptr, idx: int, px: float, py: float, pz: float) {
+    const off = buf + (idx * 24);
+    write_f32(off, px);
+    write_f32(off + 4, py);
+    write_f32(off + 8, pz);
+}
+
+proc mesh_write_norm(buf: ptr, idx: int, nx: float, ny: float, nz: float) {
+    const off = buf + (idx * 24);
+    write_f32(off + 12, nx);
+    write_f32(off + 16, ny);
+    write_f32(off + 20, nz);
+}
+
+proc mesh_build_all() {
+    const n = DIE_SUBDIVISIONS;
+    const half = DIE_HALF_EXTENT;
+    const radius = DIE_CORNER_RADIUS;
+    const inner = half - radius;
+    const stride = n + 1;
+    const vc = 6 * stride * stride;
+    const ic = 6 * n * n * 6;
+    const verts = alloc_buf(vc * 24);
+    const inds = alloc_buf(ic * 4);
+
+    // 6 faces * 3 axes * 3 floats = 54 f32 values
+    const axes = alloc_buf(54 * 4);
+    // +Z: ax=(1,0,0), ay=(0,1,0), az=(0,0,1)
+    write_f32(axes + 0 * 4, 1.0);   write_f32(axes + 4 * 4, 1.0);   write_f32(axes + 8 * 4, 1.0);
+    // -Z: ax=(-1,0,0), ay=(0,1,0), az=(0,0,-1)
+    write_f32(axes + 9 * 4, -1.0);  write_f32(axes + 13 * 4, 1.0);  write_f32(axes + 17 * 4, -1.0);
+    // +X: ax=(0,0,-1), ay=(0,1,0), az=(1,0,0)
+    write_f32(axes + 20 * 4, -1.0); write_f32(axes + 22 * 4, 1.0);  write_f32(axes + 24 * 4, 1.0);
+    // -X: ax=(0,0,1), ay=(0,1,0), az=(-1,0,0)
+    write_f32(axes + 29 * 4, 1.0);  write_f32(axes + 31 * 4, 1.0);  write_f32(axes + 33 * 4, -1.0);
+    // +Y: ax=(1,0,0), ay=(0,0,-1), az=(0,1,0)
+    write_f32(axes + 36 * 4, 1.0);  write_f32(axes + 41 * 4, -1.0); write_f32(axes + 43 * 4, 1.0);
+    // -Y: ax=(1,0,0), ay=(0,0,1), az=(0,-1,0)
+    write_f32(axes + 45 * 4, 1.0);  write_f32(axes + 50 * 4, 1.0);  write_f32(axes + 52 * 4, -1.0);
+
+    var vi = 0;
+    var ii = 0;
+    var f = 0;
+    loop {
+        if check (f >= 6) { break; };
+        const base = vi;
+        const fo = axes + (f * 36);
+        const axx = read_f32(fo + 0);  const axy = read_f32(fo + 4);  const axz = read_f32(fo + 8);
+        const ayx = read_f32(fo + 12); const ayy = read_f32(fo + 16); const ayz = read_f32(fo + 20);
+        const azx = read_f32(fo + 24); const azy = read_f32(fo + 28); const azz = read_f32(fo + 32);
+
+        var j = 0;
+        loop {
+            if check (j > n) { break; };
+            const v = (to_float(j) / to_float(n)) * 2.0 - 1.0;
+            var i = 0;
+            loop {
+                if check (i > n) { break; };
+                const u = (to_float(i) / to_float(n)) * 2.0 - 1.0;
+                const px = axx * u * half + ayx * v * half + azx * half;
+                const py = axy * u * half + ayy * v * half + azy * half;
+                const pz = axz * u * half + ayz * v * half + azz * half;
+                const cx = mesh_clamp(px, -inner, inner);
+                const cy = mesh_clamp(py, -inner, inner);
+                const cz = mesh_clamp(pz, -inner, inner);
+                const dx = px - cx;
+                const dy = py - cy;
+                const dz = pz - cz;
+                const len = dynlib_call_f64(mesh_sqrt_fn, dx * dx + dy * dy + dz * dz);
+                var nx = 0.0;
+                var ny = 1.0;
+                var nz = 0.0;
+                if check (len > 0.000001) {
+                    const inv = 1.0 / len;
+                    set nx = dx * inv;
+                    set ny = dy * inv;
+                    set nz = dz * inv;
+                };
+                mesh_write_pos(verts, vi, cx + nx * radius, cy + ny * radius, cz + nz * radius);
+                mesh_write_norm(verts, vi, nx, ny, nz);
+                set vi = vi + 1;
+                set i = i + 1;
+            };
+            set j = j + 1;
+        };
+
+        var qj = 0;
+        loop {
+            if check (qj >= n) { break; };
+            var qi = 0;
+            loop {
+                if check (qi >= n) { break; };
+                const a = base + qj * stride + qi;
+                const b = a + 1;
+                const c = a + stride;
+                const d = c + 1;
+                write_u32(inds + (ii * 4), a);
+                write_u32(inds + ((ii + 1) * 4), b);
+                write_u32(inds + ((ii + 2) * 4), d);
+                write_u32(inds + ((ii + 3) * 4), a);
+                write_u32(inds + ((ii + 4) * 4), d);
+                write_u32(inds + ((ii + 5) * 4), c);
+                set ii = ii + 6;
+                set qi = qi + 1;
+            };
+            set qj = qj + 1;
+        };
+        set f = f + 1;
+    };
+
+    const ps = PLANE_HALF_EXTENT;
+    const pverts = alloc_buf(4 * 24);
+    mesh_write_pos(pverts, 0, -ps, 0.0, -ps); mesh_write_norm(pverts, 0, 0.0, 1.0, 0.0);
+    mesh_write_pos(pverts, 1,  ps, 0.0, -ps); mesh_write_norm(pverts, 1, 0.0, 1.0, 0.0);
+    mesh_write_pos(pverts, 2, -ps, 0.0,  ps); mesh_write_norm(pverts, 2, 0.0, 1.0, 0.0);
+    mesh_write_pos(pverts, 3,  ps, 0.0,  ps); mesh_write_norm(pverts, 3, 0.0, 1.0, 0.0);
+    const pinds = alloc_buf(6 * 4);
+    write_u32(pinds + 0, 0);
+    write_u32(pinds + 4, 2);
+    write_u32(pinds + 8, 1);
+    write_u32(pinds + 12, 1);
+    write_u32(pinds + 16, 2);
+    write_u32(pinds + 20, 3);
+
+    write_u64(mesh_info_buf, verts);
+    write_u64(mesh_info_buf + 8, vc);
+    write_u64(mesh_info_buf + 16, inds);
+    write_u64(mesh_info_buf + 24, ic);
+    write_u64(mesh_info_buf + 32, pverts);
+    write_u64(mesh_info_buf + 40, pinds);
+}

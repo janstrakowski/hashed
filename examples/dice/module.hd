@@ -1,12 +1,1121 @@
-// Official Hashed Example: Vulkan + Wayland 3D Rounded-Corner Dice
+// Official Hashed Example: Vulkan + Wayland 3D Rounded-Corner Dice (100% Pure Hashed)
+// Shaders (run once, or after editing shaders.hd):
+//   for s in die.vert:vertex:die_vert die.frag:fragment:die_frag plane.vert:vertex:plane_vert \
+//            plane.frag:fragment:plane_frag hud.vert:vertex:hud_vert hud.frag:fragment:hud_frag \
+//            rtx.frag:fragment:rtx_frag; do
+//     IFS=: read f st e <<< "$s"
+//     hashed spirv examples/dice/shaders.hd -o "examples/dice/$f.spv" --stage "$st" --entry "$e"
+//   done
 // Build: hashed examples/dice -o dice
 // Run:   ./dice
 
 link "libvulkan.so.1";
 link "libwayland-client.so.0";
-link "./examples/dice/libdice_renderer.so";
+link "libpulse-simple.so.0";
+link "libpulse.so.0";
+link "libm.so.6";
+link "libc.so.6";
 
-const rlib = dynlib_open("./examples/dice/libdice_renderer.so");
-const hashed_dice_run = dynlib_sym(rlib, "hashed_dice_run");
-const rc = dynlib_call(hashed_dice_run);
-assert rc == 0, "dice renderer failed";
+const vk_lib = dynlib_open("libvulkan.so.1");
+const vk_libc = dynlib_open("libc.so.6");
+const vk_puts = dynlib_sym(vk_libc, "puts");
+
+// Vulkan entry points
+const vkCreateInstance = dynlib_sym(vk_lib, "vkCreateInstance");
+const vkDestroyInstance = dynlib_sym(vk_lib, "vkDestroyInstance");
+const vkCreateWaylandSurfaceKHR = dynlib_sym(vk_lib, "vkCreateWaylandSurfaceKHR");
+const vkDestroySurfaceKHR = dynlib_sym(vk_lib, "vkDestroySurfaceKHR");
+const vkEnumeratePhysicalDevices = dynlib_sym(vk_lib, "vkEnumeratePhysicalDevices");
+const vkGetPhysicalDeviceQueueFamilyProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceQueueFamilyProperties");
+const vkGetPhysicalDeviceSurfaceSupportKHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceSurfaceSupportKHR");
+const vkGetPhysicalDeviceProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceProperties");
+const vkGetPhysicalDeviceMemoryProperties = dynlib_sym(vk_lib, "vkGetPhysicalDeviceMemoryProperties");
+const vkGetPhysicalDeviceSurfaceCapabilitiesKHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+const vkGetPhysicalDeviceSurfaceFormatsKHR = dynlib_sym(vk_lib, "vkGetPhysicalDeviceSurfaceFormatsKHR");
+const vkCreateDevice = dynlib_sym(vk_lib, "vkCreateDevice");
+const vkDestroyDevice = dynlib_sym(vk_lib, "vkDestroyDevice");
+const vkGetDeviceQueue = dynlib_sym(vk_lib, "vkGetDeviceQueue");
+const vkDeviceWaitIdle = dynlib_sym(vk_lib, "vkDeviceWaitIdle");
+const vkCreateSwapchainKHR = dynlib_sym(vk_lib, "vkCreateSwapchainKHR");
+const vkDestroySwapchainKHR = dynlib_sym(vk_lib, "vkDestroySwapchainKHR");
+const vkGetSwapchainImagesKHR = dynlib_sym(vk_lib, "vkGetSwapchainImagesKHR");
+const vkCreateImage = dynlib_sym(vk_lib, "vkCreateImage");
+const vkDestroyImage = dynlib_sym(vk_lib, "vkDestroyImage");
+const vkGetImageMemoryRequirements = dynlib_sym(vk_lib, "vkGetImageMemoryRequirements");
+const vkCreateImageView = dynlib_sym(vk_lib, "vkCreateImageView");
+const vkDestroyImageView = dynlib_sym(vk_lib, "vkDestroyImageView");
+const vkCreateBuffer = dynlib_sym(vk_lib, "vkCreateBuffer");
+const vkDestroyBuffer = dynlib_sym(vk_lib, "vkDestroyBuffer");
+const vkGetBufferMemoryRequirements = dynlib_sym(vk_lib, "vkGetBufferMemoryRequirements");
+const vkAllocateMemory = dynlib_sym(vk_lib, "vkAllocateMemory");
+const vkFreeMemory = dynlib_sym(vk_lib, "vkFreeMemory");
+const vkBindBufferMemory = dynlib_sym(vk_lib, "vkBindBufferMemory");
+const vkBindImageMemory = dynlib_sym(vk_lib, "vkBindImageMemory");
+const vkMapMemory = dynlib_sym(vk_lib, "vkMapMemory");
+const vkUnmapMemory = dynlib_sym(vk_lib, "vkUnmapMemory");
+const vkCreateRenderPass = dynlib_sym(vk_lib, "vkCreateRenderPass");
+const vkDestroyRenderPass = dynlib_sym(vk_lib, "vkDestroyRenderPass");
+const vkCreateFramebuffer = dynlib_sym(vk_lib, "vkCreateFramebuffer");
+const vkDestroyFramebuffer = dynlib_sym(vk_lib, "vkDestroyFramebuffer");
+const vkCreatePipelineLayout = dynlib_sym(vk_lib, "vkCreatePipelineLayout");
+const vkDestroyPipelineLayout = dynlib_sym(vk_lib, "vkDestroyPipelineLayout");
+const vkCreateShaderModule = dynlib_sym(vk_lib, "vkCreateShaderModule");
+const vkDestroyShaderModule = dynlib_sym(vk_lib, "vkDestroyShaderModule");
+const vkCreateGraphicsPipelines = dynlib_sym(vk_lib, "vkCreateGraphicsPipelines");
+const vkDestroyPipeline = dynlib_sym(vk_lib, "vkDestroyPipeline");
+const vkCreateCommandPool = dynlib_sym(vk_lib, "vkCreateCommandPool");
+const vkDestroyCommandPool = dynlib_sym(vk_lib, "vkDestroyCommandPool");
+const vkAllocateCommandBuffers = dynlib_sym(vk_lib, "vkAllocateCommandBuffers");
+const vkCreateSemaphore = dynlib_sym(vk_lib, "vkCreateSemaphore");
+const vkDestroySemaphore = dynlib_sym(vk_lib, "vkDestroySemaphore");
+const vkCreateFence = dynlib_sym(vk_lib, "vkCreateFence");
+const vkDestroyFence = dynlib_sym(vk_lib, "vkDestroyFence");
+const vkWaitForFences = dynlib_sym(vk_lib, "vkWaitForFences");
+const vkResetFences = dynlib_sym(vk_lib, "vkResetFences");
+const vkAcquireNextImageKHR = dynlib_sym(vk_lib, "vkAcquireNextImageKHR");
+const vkResetCommandBuffer = dynlib_sym(vk_lib, "vkResetCommandBuffer");
+const vkBeginCommandBuffer = dynlib_sym(vk_lib, "vkBeginCommandBuffer");
+const vkEndCommandBuffer = dynlib_sym(vk_lib, "vkEndCommandBuffer");
+const vkCmdBeginRenderPass = dynlib_sym(vk_lib, "vkCmdBeginRenderPass");
+const vkCmdEndRenderPass = dynlib_sym(vk_lib, "vkCmdEndRenderPass");
+const vkCmdSetViewport = dynlib_sym(vk_lib, "vkCmdSetViewport");
+const vkCmdSetScissor = dynlib_sym(vk_lib, "vkCmdSetScissor");
+const vkCmdBindPipeline = dynlib_sym(vk_lib, "vkCmdBindPipeline");
+const vkCmdBindVertexBuffers = dynlib_sym(vk_lib, "vkCmdBindVertexBuffers");
+const vkCmdBindIndexBuffer = dynlib_sym(vk_lib, "vkCmdBindIndexBuffer");
+const vkCmdPushConstants = dynlib_sym(vk_lib, "vkCmdPushConstants");
+const vkCmdDraw = dynlib_sym(vk_lib, "vkCmdDraw");
+const vkCmdDrawIndexed = dynlib_sym(vk_lib, "vkCmdDrawIndexed");
+const vkQueueSubmit = dynlib_sym(vk_lib, "vkQueueSubmit");
+const vkQueuePresentKHR = dynlib_sym(vk_lib, "vkQueuePresentKHR");
+
+// Vulkan constants
+const VK_API_1_3 = 4206592;
+const VK_SUBPASS_EXT = 4294967295;
+const VK_ST_APP_INFO = 0;
+const VK_ST_INST_CI = 1;
+const VK_ST_DEV_Q_CI = 2;
+const VK_ST_DEV_CI = 3;
+const VK_ST_SUBMIT = 4;
+const VK_ST_MEM_ALLOC = 5;
+const VK_ST_FENCE_CI = 8;
+const VK_ST_SEM_CI = 9;
+const VK_ST_BUF_CI = 12;
+const VK_ST_IMG_CI = 14;
+const VK_ST_IV_CI = 15;
+const VK_ST_SHADER_CI = 16;
+const VK_ST_STAGE_CI = 18;
+const VK_ST_VI_CI = 19;
+const VK_ST_IA_CI = 20;
+const VK_ST_VP_CI = 22;
+const VK_ST_RS_CI = 23;
+const VK_ST_MS_CI = 24;
+const VK_ST_DS_CI = 25;
+const VK_ST_CB_CI = 26;
+const VK_ST_DYN_CI = 27;
+const VK_ST_GPIPE_CI = 28;
+const VK_ST_PL_CI = 30;
+const VK_ST_FB_CI = 37;
+const VK_ST_RP_CI = 38;
+const VK_ST_CP_CI = 39;
+const VK_ST_CBAI = 40;
+const VK_ST_CB_BI = 42;
+const VK_ST_RP_BI = 43;
+const VK_ST_SW_CI = 1000001000;
+const VK_ST_PRESENT = 1000001001;
+const VK_ST_WL_SURF_CI = 1000006000;
+
+const VK_FMT_BGRA8_UNORM = 44;
+const VK_FMT_BGRA8_SRGB = 50;
+const VK_FMT_D32_SFLOAT = 126;
+const VK_FMT_RGB32_SFLOAT = 106;
+
+const VK_MEM_DEV_LOCAL = 1;
+const VK_MEM_HOST_VIS_COH = 6; // 2 | 4
+const VK_BUF_INDEX = 64;
+const VK_BUF_VERTEX = 128;
+const VK_IMG_COLOR_ATT = 16;
+const VK_IMG_DEPTH_ATT = 32;
+const VK_IMG_TRANSIENT = 64;
+const VK_LAYOUT_UNDEF = 0;
+const VK_LAYOUT_COLOR_OPT = 2;
+const VK_LAYOUT_DEPTH_OPT = 3;
+const VK_LAYOUT_PRESENT = 1000001002;
+const VK_LOAD_CLEAR = 1;
+const VK_LOAD_DONT_CARE = 2;
+const VK_STORE_STORE = 0;
+const VK_STORE_DONT_CARE = 1;
+const VK_STAGE_COLOR_EARLY = 1280; // 1024 | 256
+const VK_ACCESS_COLOR_DEPTH_W = 1280; // 256 | 1024
+const VK_SHADER_VF = 17; // VERTEX(1) | FRAGMENT(16)
+const VK_CULL_NONE = 0;
+const VK_CULL_FRONT = 1;
+const VK_CULL_BACK = 2;
+const VK_ERR_OUT_OF_DATE = -1000001004;
+const VK_SUBOPTIMAL = 1000001003;
+const VK_U64_MAX = -1;
+
+// Linux file syscalls for reading compiled SPIR-V shaders
+const SYS_READ = 0;
+const SYS_OPEN = 2;
+const SYS_CLOSE = 3;
+const SYS_LSEEK = 8;
+const O_RDONLY = 0;
+const SEEK_END = 2;
+const SEEK_SET = 0;
+
+// Persistent Vulkan state buffer (512 bytes)
+const vk_st = alloc_buf(512);
+// Offsets:
+//   0: inst, 8: vk_surface, 16: pd, 24: dev, 32: queue, 40: qfam(u32), 44: sfmt_format(u32), 48: sfmt_cs(u32),
+//   52: msaa_samples(u32), 56: swapchain, 64: sc_count(u32), 72: msaa_img, 80: msaa_mem, 88: msaa_view,
+//   96: depth_img, 104: depth_mem, 112: depth_view, 120: rp, 128: layout,
+//   136: die_vb, 144: die_vm, 152: die_ib, 160: die_im, 168: plane_vb, 176: plane_vm, 184: plane_ib, 192: plane_im,
+//   200: cpool, 208: cmd, 216: img_avail, 224: fence,
+//   232: die_pipe, 240: refl_pipe, 248: plane_pipe, 256: hud_pipe, 264: rtx_pipe,
+//   272: die_vs, 280: die_fs, 288: plane_vs, 296: plane_fs, 304: hud_vs, 312: hud_fs, 320: rtx_fs,
+//   328: die_ic(u32), 332: extent_w(u32), 336: extent_h(u32)
+const vk_sc_imgs = alloc_buf(64);
+const vk_sc_views = alloc_buf(64);
+const vk_fbs = alloc_buf(64);
+const vk_render_done = alloc_buf(64);
+const vk_swci_buf = alloc_buf(104);
+const vk_mimg_ci_buf = alloc_buf(88);
+const vk_dimg_ci_buf = alloc_buf(88);
+const vk_caps_buf = alloc_buf(52);
+const vk_mem_props_buf = alloc_buf(520);
+const vk_pd_props_buf = alloc_buf(824);
+const vk_tmp_buf = alloc_buf(256);
+const vk_mat_view = alloc_buf(64);
+const vk_mat_proj = alloc_buf(64);
+const vk_mat_vp = alloc_buf(64);
+const vk_mat_die = alloc_buf(64);
+const vk_mat_mirror = alloc_buf(64);
+const vk_mat_refl = alloc_buf(64);
+const vk_mat_ident = alloc_buf(64);
+const vk_mat_mvp = alloc_buf(64);
+const vk_push_buf = alloc_buf(144);
+const vk_viewport_buf = alloc_buf(24);
+const vk_scissor_buf = alloc_buf(16);
+const vk_clears_buf = alloc_buf(32);
+const vk_rbi_buf = alloc_buf(64);
+const vk_bi_buf = alloc_buf(32);
+const vk_si_buf = alloc_buf(72);
+const vk_pi_buf = alloc_buf(64);
+const vk_off0_buf = alloc_buf(8);
+const vk_wait_stage_buf = alloc_buf(4);
+const vk_img_idx_buf = alloc_buf(4);
+const vk_p_arr_buf = alloc_buf(32);
+const vk_smci_buf = alloc_buf(24);
+write_u32(vk_smci_buf, VK_ST_SEM_CI);
+write_u32(vk_wait_stage_buf, 1024); // VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+
+proc vk_find_mem_type(bits: int, props: int) -> int {
+    const pd = read_u64(vk_st + 16);
+    dynlib_call(vkGetPhysicalDeviceMemoryProperties, pd, vk_mem_props_buf);
+    const cnt = read_u32(vk_mem_props_buf);
+    var i = 0;
+    loop {
+        if check (i >= cnt) { break; };
+        var bit = 1;
+        var b = 0;
+        loop {
+            if check (b >= i) { break; };
+            set bit = bit * 2;
+            set b = b + 1;
+        };
+        const pflags = read_u32(vk_mem_props_buf + 4 + (i * 8));
+        if check (((bits and bit) != 0) and ((pflags and props) == props)) {
+            return i;
+        };
+        set i = i + 1;
+    };
+    return 0;
+}
+
+proc vk_load_shader(path: ptr) -> ptr {
+    const fd = sext32(syscall(SYS_OPEN, path, O_RDONLY, 0));
+    if check (fd < 0) {
+        println("missing shader file");
+        return 0;
+    };
+    const sz = syscall(SYS_LSEEK, fd, 0, SEEK_END);
+    syscall(SYS_LSEEK, fd, 0, SEEK_SET);
+    const code = alloc_buf(sz);
+    syscall(SYS_READ, fd, code, sz);
+    syscall(SYS_CLOSE, fd);
+
+    const dev = read_u64(vk_st + 24);
+    const ci = alloc_buf(40);
+    write_u32(ci, VK_ST_SHADER_CI);
+    write_u64(ci + 24, sz);
+    write_u64(ci + 32, code);
+    const out = alloc_buf(8);
+    dynlib_call(vkCreateShaderModule, dev, ci, 0, out);
+    return read_u64(out);
+}
+
+proc vk_create_buffer(sz: int, usage: int, out_buf_ptr: ptr, out_mem_ptr: ptr, src: ptr) {
+    const dev = read_u64(vk_st + 24);
+    const bci = alloc_buf(56);
+    write_u32(bci, VK_ST_BUF_CI);
+    write_u64(bci + 24, sz);
+    write_u32(bci + 32, usage);
+    write_u32(bci + 36, 0); // EXCLUSIVE
+    dynlib_call(vkCreateBuffer, dev, bci, 0, out_buf_ptr);
+    const buf = read_u64(out_buf_ptr);
+
+    const mr = alloc_buf(24);
+    dynlib_call(vkGetBufferMemoryRequirements, dev, buf, mr);
+    const mai = alloc_buf(32);
+    write_u32(mai, VK_ST_MEM_ALLOC);
+    write_u64(mai + 16, read_u64(mr));
+    write_u32(mai + 24, vk_find_mem_type(read_u32(mr + 16), VK_MEM_HOST_VIS_COH));
+    dynlib_call(vkAllocateMemory, dev, mai, 0, out_mem_ptr);
+    const mem = read_u64(out_mem_ptr);
+    dynlib_call(vkBindBufferMemory, dev, buf, mem, 0);
+
+    if check (src != 0) {
+        const mapped = alloc_buf(8);
+        dynlib_call(vkMapMemory, dev, mem, 0, sz, 0, mapped);
+        memcpy_raw(read_u64(mapped), src, sz);
+        dynlib_call(vkUnmapMemory, dev, mem);
+    };
+}
+
+// flags bitmask: 1=has_verts, 2=depth_test, 4=depth_write, 8=blend
+proc vk_make_pipeline(vs: ptr, fs: ptr, flags: int, cull: int) -> ptr {
+    const dev = read_u64(vk_st + 24);
+    const rp = read_u64(vk_st + 120);
+    const layout = read_u64(vk_st + 128);
+    const samples = read_u32(vk_st + 52);
+
+    const stages = alloc_buf(96);
+    write_u32(stages + 0, VK_ST_STAGE_CI);
+    write_u32(stages + 20, 1); // VERTEX
+    write_u64(stages + 24, vs);
+    write_u64(stages + 32, "main");
+    write_u32(stages + 48, VK_ST_STAGE_CI);
+    write_u32(stages + 68, 16); // FRAGMENT
+    write_u64(stages + 72, fs);
+    write_u64(stages + 80, "main");
+
+    const bind = alloc_buf(12);
+    write_u32(bind + 0, 0);
+    write_u32(bind + 4, 24); // sizeof(Vertex)
+    write_u32(bind + 8, 0);  // VERTEX
+
+    const attrs = alloc_buf(32);
+    write_u32(attrs + 0, 0);  write_u32(attrs + 4, 0);  write_u32(attrs + 8, VK_FMT_RGB32_SFLOAT);  write_u32(attrs + 12, 0);
+    write_u32(attrs + 16, 1); write_u32(attrs + 20, 0); write_u32(attrs + 24, VK_FMT_RGB32_SFLOAT); write_u32(attrs + 28, 12);
+
+    const vi = alloc_buf(48);
+    write_u32(vi, VK_ST_VI_CI);
+    if check ((flags and 1) != 0) {
+        write_u32(vi + 20, 1);
+        write_u64(vi + 24, bind);
+        write_u32(vi + 32, 2);
+        write_u64(vi + 40, attrs);
+    };
+
+    const ia = alloc_buf(32);
+    write_u32(ia, VK_ST_IA_CI);
+    write_u32(ia + 20, 3); // TRIANGLE_LIST
+
+    const vp = alloc_buf(48);
+    write_u32(vp, VK_ST_VP_CI);
+    write_u32(vp + 20, 1);
+    write_u32(vp + 32, 1);
+
+    const rs = alloc_buf(64);
+    write_u32(rs, VK_ST_RS_CI);
+    write_u32(rs + 28, 0); // FILL
+    write_u32(rs + 32, cull);
+    write_u32(rs + 36, 0); // COUNTER_CLOCKWISE
+    write_f32(rs + 56, 1.0);
+
+    const ms = alloc_buf(48);
+    write_u32(ms, VK_ST_MS_CI);
+    write_u32(ms + 20, samples);
+
+    const ds = alloc_buf(104);
+    write_u32(ds, VK_ST_DS_CI);
+    if check ((flags and 2) != 0) { write_u32(ds + 20, 1); };
+    if check ((flags and 4) != 0) { write_u32(ds + 24, 1); };
+    write_u32(ds + 28, 1); // LESS
+
+    const cba = alloc_buf(32);
+    if check ((flags and 8) != 0) { write_u32(cba + 0, 1); };
+    write_u32(cba + 4, 6);  // SRC_ALPHA
+    write_u32(cba + 8, 7);  // ONE_MINUS_SRC_ALPHA
+    write_u32(cba + 12, 0); // ADD
+    write_u32(cba + 16, 1); // ONE
+    write_u32(cba + 20, 0); // ZERO
+    write_u32(cba + 24, 0); // ADD
+    write_u32(cba + 28, 15); // RGBA
+
+    const cb = alloc_buf(56);
+    write_u32(cb, VK_ST_CB_CI);
+    write_u32(cb + 28, 1);
+    write_u64(cb + 32, cba);
+
+    const dstates = alloc_buf(8);
+    write_u32(dstates + 0, 0); // VIEWPORT
+    write_u32(dstates + 4, 1); // SCISSOR
+    const dyn = alloc_buf(32);
+    write_u32(dyn, VK_ST_DYN_CI);
+    write_u32(dyn + 20, 2);
+    write_u64(dyn + 24, dstates);
+
+    const pci = alloc_buf(144);
+    write_u32(pci, VK_ST_GPIPE_CI);
+    write_u32(pci + 20, 2);
+    write_u64(pci + 24, stages);
+    write_u64(pci + 32, vi);
+    write_u64(pci + 40, ia);
+    write_u64(pci + 56, vp);
+    write_u64(pci + 64, rs);
+    write_u64(pci + 72, ms);
+    write_u64(pci + 80, ds);
+    write_u64(pci + 88, cb);
+    write_u64(pci + 96, dyn);
+    write_u64(pci + 104, layout);
+    write_u64(pci + 112, rp);
+    write_u32(pci + 120, 0);
+
+    const out = alloc_buf(8);
+    dynlib_call(vkCreateGraphicsPipelines, dev, 0, 1, pci, 0, out);
+    return read_u64(out);
+}
+
+proc vk_create_image_view(img: ptr, fmt: int, aspect: int) -> ptr {
+    const dev = read_u64(vk_st + 24);
+    const ivci = alloc_buf(80);
+    write_u32(ivci, VK_ST_IV_CI);
+    write_u64(ivci + 24, img);
+    write_u32(ivci + 32, 1); // 2D
+    write_u32(ivci + 36, fmt);
+    write_u32(ivci + 56, aspect);
+    write_u32(ivci + 60, 0);
+    write_u32(ivci + 64, 1);
+    write_u32(ivci + 68, 0);
+    write_u32(ivci + 72, 1);
+    const out = alloc_buf(8);
+    dynlib_call(vkCreateImageView, dev, ivci, 0, out);
+    return read_u64(out);
+}
+
+proc vk_create_attachments(w: int, h: int) {
+    const dev = read_u64(vk_st + 24);
+    const pd = read_u64(vk_st + 16);
+    const fmt = read_u32(vk_st + 44);
+    const samples = read_u32(vk_st + 52);
+
+    // MSAA color image
+    write_u32(vk_mimg_ci_buf + 0, VK_ST_IMG_CI);
+    write_u32(vk_mimg_ci_buf + 20, 1); // 2D
+    write_u32(vk_mimg_ci_buf + 24, fmt);
+    write_u32(vk_mimg_ci_buf + 28, w);
+    write_u32(vk_mimg_ci_buf + 32, h);
+    write_u32(vk_mimg_ci_buf + 36, 1);
+    write_u32(vk_mimg_ci_buf + 40, 1);
+    write_u32(vk_mimg_ci_buf + 44, 1);
+    write_u32(vk_mimg_ci_buf + 48, samples);
+    write_u32(vk_mimg_ci_buf + 52, 0); // OPTIMAL
+    write_u32(vk_mimg_ci_buf + 56, VK_IMG_COLOR_ATT or VK_IMG_TRANSIENT);
+    dynlib_call(vkCreateImage, dev, vk_mimg_ci_buf, 0, vk_st + 72);
+    const mimg = read_u64(vk_st + 72);
+
+    const mmr = alloc_buf(24);
+    dynlib_call(vkGetImageMemoryRequirements, dev, mimg, mmr);
+    const mmai = alloc_buf(32);
+    write_u32(mmai, VK_ST_MEM_ALLOC);
+    write_u64(mmai + 16, read_u64(mmr));
+    write_u32(mmai + 24, vk_find_mem_type(read_u32(mmr + 16), VK_MEM_DEV_LOCAL));
+    dynlib_call(vkAllocateMemory, dev, mmai, 0, vk_st + 80);
+    dynlib_call(vkBindImageMemory, dev, mimg, read_u64(vk_st + 80), 0);
+    write_u64(vk_st + 88, vk_create_image_view(mimg, fmt, 1));
+
+    // Depth image
+    write_u32(vk_dimg_ci_buf + 0, VK_ST_IMG_CI);
+    write_u32(vk_dimg_ci_buf + 20, 1);
+    write_u32(vk_dimg_ci_buf + 24, VK_FMT_D32_SFLOAT);
+    write_u32(vk_dimg_ci_buf + 28, w);
+    write_u32(vk_dimg_ci_buf + 32, h);
+    write_u32(vk_dimg_ci_buf + 36, 1);
+    write_u32(vk_dimg_ci_buf + 40, 1);
+    write_u32(vk_dimg_ci_buf + 44, 1);
+    write_u32(vk_dimg_ci_buf + 48, samples);
+    write_u32(vk_dimg_ci_buf + 52, 0);
+    write_u32(vk_dimg_ci_buf + 56, VK_IMG_DEPTH_ATT);
+    dynlib_call(vkCreateImage, dev, vk_dimg_ci_buf, 0, vk_st + 96);
+    const dimg = read_u64(vk_st + 96);
+
+    const dmr = alloc_buf(24);
+    dynlib_call(vkGetImageMemoryRequirements, dev, dimg, dmr);
+    const dmai = alloc_buf(32);
+    write_u32(dmai, VK_ST_MEM_ALLOC);
+    write_u64(dmai + 16, read_u64(dmr));
+    write_u32(dmai + 24, vk_find_mem_type(read_u32(dmr + 16), VK_MEM_DEV_LOCAL));
+    dynlib_call(vkAllocateMemory, dev, dmai, 0, vk_st + 104);
+    dynlib_call(vkBindImageMemory, dev, dimg, read_u64(vk_st + 104), 0);
+    write_u64(vk_st + 112, vk_create_image_view(dimg, VK_FMT_D32_SFLOAT, 2));
+}
+
+proc vk_create_framebuffers(w: int, h: int) {
+    const dev = read_u64(vk_st + 24);
+    const rp = read_u64(vk_st + 120);
+    const sc_count = read_u32(vk_st + 64);
+    const fviews = alloc_buf(24);
+    write_u64(fviews + 0, read_u64(vk_st + 88));
+    write_u64(fviews + 8, read_u64(vk_st + 112));
+    const fbci = alloc_buf(64);
+    write_u32(fbci + 0, VK_ST_FB_CI);
+    write_u64(fbci + 24, rp);
+    write_u32(fbci + 32, 3);
+    write_u64(fbci + 40, fviews);
+    write_u32(fbci + 48, w);
+    write_u32(fbci + 52, h);
+    write_u32(fbci + 56, 1);
+
+    var i = 0;
+    loop {
+        if check (i >= sc_count) { break; };
+        write_u64(fviews + 16, read_u64(vk_sc_views + (i * 8)));
+        dynlib_call(vkCreateFramebuffer, dev, fbci, 0, vk_fbs + (i * 8));
+        set i = i + 1;
+    };
+}
+
+proc vk_recreate_swapchain() {
+    const dev = read_u64(vk_st + 24);
+    const pd = read_u64(vk_st + 16);
+    const surf = read_u64(vk_st + 8);
+    const fmt = read_u32(vk_st + 44);
+    const old_sc = read_u32(vk_st + 64);
+
+    dynlib_call(vkDeviceWaitIdle, dev);
+    var i = 0;
+    loop {
+        if check (i >= old_sc) { break; };
+        dynlib_call(vkDestroySemaphore, dev, read_u64(vk_render_done + (i * 8)), 0);
+        dynlib_call(vkDestroyFramebuffer, dev, read_u64(vk_fbs + (i * 8)), 0);
+        dynlib_call(vkDestroyImageView, dev, read_u64(vk_sc_views + (i * 8)), 0);
+        set i = i + 1;
+    };
+    dynlib_call(vkDestroyImageView, dev, read_u64(vk_st + 88), 0);
+    dynlib_call(vkDestroyImage, dev, read_u64(vk_st + 72), 0);
+    dynlib_call(vkFreeMemory, dev, read_u64(vk_st + 80), 0);
+    dynlib_call(vkDestroyImageView, dev, read_u64(vk_st + 112), 0);
+    dynlib_call(vkDestroyImage, dev, read_u64(vk_st + 96), 0);
+    dynlib_call(vkFreeMemory, dev, read_u64(vk_st + 104), 0);
+    dynlib_call(vkDestroySwapchainKHR, dev, read_u64(vk_st + 56), 0);
+
+    const w = read_i32(ui_state_buf + 4);
+    const h = read_i32(ui_state_buf + 8);
+    dynlib_call(vkGetPhysicalDeviceSurfaceCapabilitiesKHR, pd, surf, vk_caps_buf);
+    var img_count = read_u32(vk_caps_buf) + 1;
+    const max_ic = read_u32(vk_caps_buf + 4);
+    if check ((max_ic > 0) and (img_count > max_ic)) {
+        set img_count = max_ic;
+    };
+
+    write_u32(vk_swci_buf + 32, img_count);
+    write_u32(vk_swci_buf + 44, w);
+    write_u32(vk_swci_buf + 48, h);
+    write_u32(vk_swci_buf + 80, read_u32(vk_caps_buf + 40));
+    dynlib_call(vkCreateSwapchainKHR, dev, vk_swci_buf, 0, vk_st + 56);
+
+    const sc_cnt_ptr = vk_st + 64;
+    write_u32(sc_cnt_ptr, 0);
+    dynlib_call(vkGetSwapchainImagesKHR, dev, read_u64(vk_st + 56), sc_cnt_ptr, 0);
+    var sc_count = read_u32(sc_cnt_ptr);
+    if check (sc_count > 8) { set sc_count = 8; write_u32(sc_cnt_ptr, 8); };
+    dynlib_call(vkGetSwapchainImagesKHR, dev, read_u64(vk_st + 56), sc_cnt_ptr, vk_sc_imgs);
+
+    var j = 0;
+    loop {
+        if check (j >= sc_count) { break; };
+        write_u64(vk_sc_views + (j * 8), vk_create_image_view(read_u64(vk_sc_imgs + (j * 8)), fmt, 1));
+        dynlib_call(vkCreateSemaphore, dev, vk_smci_buf, 0, vk_render_done + (j * 8));
+        set j = j + 1;
+    };
+
+    vk_create_attachments(w, h);
+    vk_create_framebuffers(w, h);
+    write_u32(vk_st + 332, w);
+    write_u32(vk_st + 336, h);
+}
+
+proc hashed_dice_run() -> int {
+    dice_reset();
+    if check (wl_window_init() != 0) {
+        return 1;
+    };
+
+    const dpy = read_u64(wl_state_buf);
+    const wl_surf = read_u64(wl_state_buf + 48);
+
+    // Vulkan instance
+    const inst_exts = alloc_buf(16);
+    write_u64(inst_exts, "VK_KHR_surface");
+    write_u64(inst_exts + 8, "VK_KHR_wayland_surface");
+    const app = alloc_buf(48);
+    write_u32(app, VK_ST_APP_INFO);
+    write_u64(app + 16, "HashedDice");
+    write_u32(app + 44, VK_API_1_3);
+    const ici = alloc_buf(64);
+    write_u32(ici, VK_ST_INST_CI);
+    write_u64(ici + 24, app);
+    write_u32(ici + 48, 2);
+    write_u64(ici + 56, inst_exts);
+    if check (sext32(dynlib_call(vkCreateInstance, ici, 0, vk_st)) != 0) {
+        println("vkCreateInstance failed");
+        return 1;
+    };
+    const inst = read_u64(vk_st);
+
+    // Wayland Vulkan surface
+    const sci = alloc_buf(40);
+    write_u32(sci, VK_ST_WL_SURF_CI);
+    write_u64(sci + 24, dpy);
+    write_u64(sci + 32, wl_surf);
+    if check (sext32(dynlib_call(vkCreateWaylandSurfaceKHR, inst, sci, 0, vk_st + 8)) != 0) {
+        println("vkCreateWaylandSurfaceKHR failed");
+        return 1;
+    };
+    const vk_surf = read_u64(vk_st + 8);
+
+    // Physical device selection (prefer discrete GPU)
+    const pcount_ptr = alloc_buf(4);
+    dynlib_call(vkEnumeratePhysicalDevices, inst, pcount_ptr, 0);
+    var pcount = read_u32(pcount_ptr);
+    if check (pcount > 8) { set pcount = 8; write_u32(pcount_ptr, 8); };
+    const pdevs = alloc_buf(64);
+    dynlib_call(vkEnumeratePhysicalDevices, inst, pcount_ptr, pdevs);
+
+    var best_pd = 0;
+    var best_q = 0;
+    var best_score = -1;
+    const qp_buf = alloc_buf(16 * 24);
+    const qc_ptr = alloc_buf(4);
+    const pres_ptr = alloc_buf(4);
+
+    var di = 0;
+    loop {
+        if check (di >= pcount) { break; };
+        const cand = read_u64(pdevs + (di * 8));
+        write_u32(qc_ptr, 0);
+        dynlib_call(vkGetPhysicalDeviceQueueFamilyProperties, cand, qc_ptr, 0);
+        var qc = read_u32(qc_ptr);
+        if check (qc > 16) { set qc = 16; write_u32(qc_ptr, 16); };
+        dynlib_call(vkGetPhysicalDeviceQueueFamilyProperties, cand, qc_ptr, qp_buf);
+        var found_q = -1;
+        var qi = 0;
+        loop {
+            if check (qi >= qc) { break; };
+            write_u32(pres_ptr, 0);
+            dynlib_call(vkGetPhysicalDeviceSurfaceSupportKHR, cand, qi, vk_surf, pres_ptr);
+            const qflags = read_u32(qp_buf + (qi * 24));
+            if check (((qflags and 1) != 0) and (read_u32(pres_ptr) != 0)) {
+                set found_q = qi;
+                break;
+            };
+            set qi = qi + 1;
+        };
+        if check (found_q >= 0) {
+            dynlib_call(vkGetPhysicalDeviceProperties, cand, vk_pd_props_buf);
+            const dtype = read_u32(vk_pd_props_buf + 16);
+            var score = 1;
+            if check (dtype == 2) { set score = 1000; }
+            else if check (dtype == 1) { set score = 100; };
+            if check (score > best_score) {
+                set best_score = score;
+                set best_pd = cand;
+                set best_q = found_q;
+            };
+        };
+        set di = di + 1;
+    };
+    if check (best_pd == 0) {
+        println("No suitable Vulkan GPU found");
+        return 1;
+    };
+    write_u64(vk_st + 16, best_pd);
+    write_u32(vk_st + 40, best_q);
+    dynlib_call(vkGetPhysicalDeviceProperties, best_pd, vk_pd_props_buf);
+    print("Using GPU: ");
+    dynlib_call(vk_puts, vk_pd_props_buf + 20);
+
+    // Logical device + queue
+    const qprio = alloc_buf(4);
+    write_f32(qprio, 1.0);
+    const qci = alloc_buf(40);
+    write_u32(qci, VK_ST_DEV_Q_CI);
+    write_u32(qci + 20, best_q);
+    write_u32(qci + 24, 1);
+    write_u64(qci + 32, qprio);
+    const dev_exts = alloc_buf(8);
+    write_u64(dev_exts, "VK_KHR_swapchain");
+    const dci = alloc_buf(72);
+    write_u32(dci, VK_ST_DEV_CI);
+    write_u32(dci + 20, 1);
+    write_u64(dci + 24, qci);
+    write_u32(dci + 48, 1);
+    write_u64(dci + 56, dev_exts);
+    dynlib_call(vkCreateDevice, best_pd, dci, 0, vk_st + 24);
+    const dev = read_u64(vk_st + 24);
+    dynlib_call(vkGetDeviceQueue, dev, best_q, 0, vk_st + 32);
+    const queue = read_u64(vk_st + 32);
+
+    // Swapchain setup
+    const w0 = read_i32(ui_state_buf + 4);
+    const h0 = read_i32(ui_state_buf + 8);
+    write_u32(vk_st + 332, w0);
+    write_u32(vk_st + 336, h0);
+    dynlib_call(vkGetPhysicalDeviceSurfaceCapabilitiesKHR, best_pd, vk_surf, vk_caps_buf);
+    var img_count = read_u32(vk_caps_buf) + 1;
+    const max_ic = read_u32(vk_caps_buf + 4);
+    if check ((max_ic > 0) and (img_count > max_ic)) { set img_count = max_ic; };
+
+    const fmt_cnt_ptr = alloc_buf(4);
+    dynlib_call(vkGetPhysicalDeviceSurfaceFormatsKHR, best_pd, vk_surf, fmt_cnt_ptr, 0);
+    var fmt_count = read_u32(fmt_cnt_ptr);
+    if check (fmt_count > 32) { set fmt_count = 32; write_u32(fmt_cnt_ptr, 32); };
+    const fmts_buf = alloc_buf(32 * 8);
+    dynlib_call(vkGetPhysicalDeviceSurfaceFormatsKHR, best_pd, vk_surf, fmt_cnt_ptr, fmts_buf);
+    var sfmt_f = read_u32(fmts_buf);
+    var sfmt_cs = read_u32(fmts_buf + 4);
+    var fi = 0;
+    loop {
+        if check (fi >= fmt_count) { break; };
+        const ff = read_u32(fmts_buf + (fi * 8));
+        const fc = read_u32(fmts_buf + (fi * 8) + 4);
+        if check ((ff == VK_FMT_BGRA8_UNORM) or (ff == VK_FMT_BGRA8_SRGB)) {
+            set sfmt_f = ff;
+            set sfmt_cs = fc;
+            if check (ff == VK_FMT_BGRA8_UNORM) { break; };
+        };
+        set fi = fi + 1;
+    };
+    write_u32(vk_st + 44, sfmt_f);
+    write_u32(vk_st + 48, sfmt_cs);
+
+    write_u32(vk_swci_buf + 0, VK_ST_SW_CI);
+    write_u64(vk_swci_buf + 24, vk_surf);
+    write_u32(vk_swci_buf + 32, img_count);
+    write_u32(vk_swci_buf + 36, sfmt_f);
+    write_u32(vk_swci_buf + 40, sfmt_cs);
+    write_u32(vk_swci_buf + 44, w0);
+    write_u32(vk_swci_buf + 48, h0);
+    write_u32(vk_swci_buf + 52, 1);  // arrayLayers
+    write_u32(vk_swci_buf + 56, VK_IMG_COLOR_ATT);
+    write_u32(vk_swci_buf + 60, 0);  // EXCLUSIVE
+    write_u32(vk_swci_buf + 80, read_u32(vk_caps_buf + 40));
+    write_u32(vk_swci_buf + 84, 1);  // OPAQUE
+    write_u32(vk_swci_buf + 88, 2);  // FIFO
+    write_u32(vk_swci_buf + 92, 1);  // clipped
+    dynlib_call(vkCreateSwapchainKHR, dev, vk_swci_buf, 0, vk_st + 56);
+
+    const sc_cnt_ptr = vk_st + 64;
+    write_u32(sc_cnt_ptr, 0);
+    dynlib_call(vkGetSwapchainImagesKHR, dev, read_u64(vk_st + 56), sc_cnt_ptr, 0);
+    var sc_count = read_u32(sc_cnt_ptr);
+    if check (sc_count > 8) { set sc_count = 8; write_u32(sc_cnt_ptr, 8); };
+    dynlib_call(vkGetSwapchainImagesKHR, dev, read_u64(vk_st + 56), sc_cnt_ptr, vk_sc_imgs);
+    var si = 0;
+    loop {
+        if check (si >= sc_count) { break; };
+        write_u64(vk_sc_views + (si * 8), vk_create_image_view(read_u64(vk_sc_imgs + (si * 8)), sfmt_f, 1));
+        set si = si + 1;
+    };
+
+    // MSAA sample count (prefer 4x, fallback 2x or 1x)
+    const sc_flags = read_u32(vk_pd_props_buf + 672) and read_u32(vk_pd_props_buf + 676);
+    var msaa = 1;
+    if check ((sc_flags and 4) != 0) { set msaa = 4; }
+    else if check ((sc_flags and 2) != 0) { set msaa = 2; };
+    write_u32(vk_st + 52, msaa);
+
+    vk_create_attachments(w0, h0);
+
+    // Render pass (MSAA color + MSAA depth + resolve)
+    const atts = alloc_buf(3 * 36);
+    write_u32(atts + 4, sfmt_f);          write_u32(atts + 8, msaa);  write_u32(atts + 12, VK_LOAD_CLEAR);     write_u32(atts + 16, VK_STORE_DONT_CARE); write_u32(atts + 28, VK_LAYOUT_UNDEF); write_u32(atts + 32, VK_LAYOUT_COLOR_OPT);
+    write_u32(atts + 40, VK_FMT_D32_SFLOAT); write_u32(atts + 44, msaa); write_u32(atts + 48, VK_LOAD_CLEAR);   write_u32(atts + 52, VK_STORE_DONT_CARE); write_u32(atts + 64, VK_LAYOUT_UNDEF); write_u32(atts + 68, VK_LAYOUT_DEPTH_OPT);
+    write_u32(atts + 76, sfmt_f);         write_u32(atts + 80, 1);    write_u32(atts + 84, VK_LOAD_DONT_CARE); write_u32(atts + 88, VK_STORE_STORE);     write_u32(atts + 100, VK_LAYOUT_UNDEF); write_u32(atts + 104, VK_LAYOUT_PRESENT);
+
+    const col_ref = alloc_buf(8); write_u32(col_ref, 0); write_u32(col_ref + 4, VK_LAYOUT_COLOR_OPT);
+    const dep_ref = alloc_buf(8); write_u32(dep_ref, 1); write_u32(dep_ref + 4, VK_LAYOUT_DEPTH_OPT);
+    const res_ref = alloc_buf(8); write_u32(res_ref, 2); write_u32(res_ref + 4, VK_LAYOUT_COLOR_OPT);
+
+    const subpass = alloc_buf(72);
+    write_u32(subpass + 4, 0); // GRAPHICS
+    write_u32(subpass + 24, 1);
+    write_u64(subpass + 32, col_ref);
+    write_u64(subpass + 40, res_ref);
+    write_u64(subpass + 48, dep_ref);
+
+    const dep = alloc_buf(28);
+    write_u32(dep + 0, VK_SUBPASS_EXT);
+    write_u32(dep + 4, 0);
+    write_u32(dep + 8, VK_STAGE_COLOR_EARLY);
+    write_u32(dep + 12, VK_STAGE_COLOR_EARLY);
+    write_u32(dep + 20, VK_ACCESS_COLOR_DEPTH_W);
+
+    const rpci = alloc_buf(64);
+    write_u32(rpci + 0, VK_ST_RP_CI);
+    write_u32(rpci + 20, 3);
+    write_u64(rpci + 24, atts);
+    write_u32(rpci + 32, 1);
+    write_u64(rpci + 40, subpass);
+    write_u32(rpci + 48, 1);
+    write_u64(rpci + 56, dep);
+    dynlib_call(vkCreateRenderPass, dev, rpci, 0, vk_st + 120);
+    const rp = read_u64(vk_st + 120);
+
+    vk_create_framebuffers(w0, h0);
+
+    // Pipeline layout (144-byte push constants)
+    const pcr = alloc_buf(12);
+    write_u32(pcr + 0, VK_SHADER_VF);
+    write_u32(pcr + 4, 0);
+    write_u32(pcr + 8, 144);
+    const plci = alloc_buf(48);
+    write_u32(plci + 0, VK_ST_PL_CI);
+    write_u32(plci + 32, 1);
+    write_u64(plci + 40, pcr);
+    dynlib_call(vkCreatePipelineLayout, dev, plci, 0, vk_st + 128);
+    const layout = read_u64(vk_st + 128);
+
+    // Shaders (compiled from examples/dice/shaders.hd via `hashed spirv`)
+    const die_vs = vk_load_shader("examples/dice/die.vert.spv");
+    const die_fs = vk_load_shader("examples/dice/die.frag.spv");
+    const plane_vs = vk_load_shader("examples/dice/plane.vert.spv");
+    const plane_fs = vk_load_shader("examples/dice/plane.frag.spv");
+    const hud_vs = vk_load_shader("examples/dice/hud.vert.spv");
+    const hud_fs = vk_load_shader("examples/dice/hud.frag.spv");
+    const rtx_fs = vk_load_shader("examples/dice/rtx.frag.spv");
+    write_u64(vk_st + 272, die_vs);
+    write_u64(vk_st + 280, die_fs);
+    write_u64(vk_st + 288, plane_vs);
+    write_u64(vk_st + 296, plane_fs);
+    write_u64(vk_st + 304, hud_vs);
+    write_u64(vk_st + 312, hud_fs);
+    write_u64(vk_st + 320, rtx_fs);
+    if check ((die_vs == 0) or (die_fs == 0) or (plane_vs == 0) or (plane_fs == 0) or (hud_vs == 0) or (hud_fs == 0) or (rtx_fs == 0)) {
+        return 1;
+    };
+
+    // 5 Graphics pipelines
+    const die_pipe = vk_make_pipeline(die_vs, die_fs, 7, VK_CULL_BACK);       // verts|dt|dw
+    const refl_pipe = vk_make_pipeline(die_vs, die_fs, 9, VK_CULL_FRONT);     // verts|blend
+    const plane_pipe = vk_make_pipeline(plane_vs, plane_fs, 15, VK_CULL_NONE);// verts|dt|dw|blend
+    const hud_pipe = vk_make_pipeline(hud_vs, hud_fs, 8, VK_CULL_NONE);       // blend
+    const rtx_pipe = vk_make_pipeline(hud_vs, rtx_fs, 0, VK_CULL_NONE);       // none
+    write_u64(vk_st + 232, die_pipe);
+    write_u64(vk_st + 240, refl_pipe);
+    write_u64(vk_st + 248, plane_pipe);
+    write_u64(vk_st + 256, hud_pipe);
+    write_u64(vk_st + 264, rtx_pipe);
+
+    // Meshes
+    mesh_build_all();
+    const die_vc = read_u64(mesh_info_buf + 8);
+    const die_ic = read_u64(mesh_info_buf + 24);
+    write_u32(vk_st + 328, die_ic);
+    vk_create_buffer(die_vc * 24, VK_BUF_VERTEX, vk_st + 136, vk_st + 144, read_u64(mesh_info_buf + 0));
+    vk_create_buffer(die_ic * 4, VK_BUF_INDEX, vk_st + 152, vk_st + 160, read_u64(mesh_info_buf + 16));
+    vk_create_buffer(4 * 24, VK_BUF_VERTEX, vk_st + 168, vk_st + 176, read_u64(mesh_info_buf + 32));
+    vk_create_buffer(6 * 4, VK_BUF_INDEX, vk_st + 184, vk_st + 192, read_u64(mesh_info_buf + 40));
+
+    // Command pool, command buffer, sync objects
+    const cpci = alloc_buf(24);
+    write_u32(cpci + 0, VK_ST_CP_CI);
+    write_u32(cpci + 16, 2); // RESET_COMMAND_BUFFER
+    write_u32(cpci + 20, best_q);
+    dynlib_call(vkCreateCommandPool, dev, cpci, 0, vk_st + 200);
+    const cpool = read_u64(vk_st + 200);
+
+    const cbai = alloc_buf(32);
+    write_u32(cbai + 0, VK_ST_CBAI);
+    write_u64(cbai + 16, cpool);
+    write_u32(cbai + 24, 0); // PRIMARY
+    write_u32(cbai + 28, 1);
+    dynlib_call(vkAllocateCommandBuffers, dev, cbai, vk_st + 208);
+    const cmd = read_u64(vk_st + 208);
+
+    const fci = alloc_buf(24);
+    write_u32(fci + 0, VK_ST_FENCE_CI);
+    write_u32(fci + 16, 1); // SIGNALED
+    dynlib_call(vkCreateSemaphore, dev, vk_smci_buf, 0, vk_st + 216);
+    var ri = 0;
+    loop {
+        if check (ri >= sc_count) { break; };
+        dynlib_call(vkCreateSemaphore, dev, vk_smci_buf, 0, vk_render_done + (ri * 8));
+        set ri = ri + 1;
+    };
+    dynlib_call(vkCreateFence, dev, fci, 0, vk_st + 224);
+    const img_avail = read_u64(vk_st + 216);
+    const fence = read_u64(vk_st + 224);
+
+    // Precompute constant matrices & clear values
+    mat4_lookat_default(vk_mat_view);
+    mat4_ident(vk_mat_ident);
+    mat4_ident(vk_mat_mirror);
+    write_f32(vk_mat_mirror + 20, -1.0); // mirror Y
+    write_f32(vk_clears_buf + 0, 0.01);
+    write_f32(vk_clears_buf + 4, 0.01);
+    write_f32(vk_clears_buf + 8, 0.015);
+    write_f32(vk_clears_buf + 12, 1.0);
+    write_f32(vk_clears_buf + 16, 1.0);
+    write_u32(vk_clears_buf + 20, 0);
+
+    write_u32(vk_bi_buf + 0, VK_ST_CB_BI);
+    write_u32(vk_rbi_buf + 0, VK_ST_RP_BI);
+    write_u64(vk_rbi_buf + 16, rp);
+    write_u32(vk_rbi_buf + 48, 2);
+    write_u64(vk_rbi_buf + 56, vk_clears_buf);
+
+    write_u32(vk_si_buf + 0, VK_ST_SUBMIT);
+    write_u32(vk_si_buf + 16, 1);
+    write_u64(vk_si_buf + 24, vk_st + 216);
+    write_u64(vk_si_buf + 32, vk_wait_stage_buf);
+    write_u32(vk_si_buf + 40, 1);
+    write_u64(vk_si_buf + 48, vk_st + 208);
+    write_u32(vk_si_buf + 56, 1);
+
+    write_u32(vk_pi_buf + 0, VK_ST_PRESENT);
+    write_u32(vk_pi_buf + 16, 1);
+    write_u32(vk_pi_buf + 32, 1);
+    write_u64(vk_pi_buf + 40, vk_st + 56);
+    write_u64(vk_pi_buf + 48, vk_img_idx_buf);
+
+    // Start procedural audio thread (muted by default)
+    audio_start();
+
+    var prev = now_ns();
+    var fps_timer = prev;
+    var fps_frames = 0;
+    var cur_fps = 0.0;
+
+    // Main loop
+    loop {
+        if check (read_i32(ui_state_buf + 16) == 0) { break; };
+        wl_window_poll();
+        if check (read_i32(ui_state_buf + 16) == 0) { break; };
+
+        if check (read_i32(ui_state_buf + 24) != 0) {
+            write_i32(ui_state_buf + 24, 0);
+            vk_recreate_swapchain();
+        };
+
+        const cur = now_ns();
+        var dt = to_float(cur - prev) * 0.000000001;
+        set prev = cur;
+        if check (dt > 0.05) { set dt = 0.05; };
+        set fps_frames = fps_frames + 1;
+        if check ((cur - fps_timer) >= 250000000) {
+            set cur_fps = to_float(fps_frames) / (to_float(cur - fps_timer) * 0.000000001);
+            set fps_frames = 0;
+            set fps_timer = cur;
+        };
+        dice_step(dt);
+
+        const ew = read_u32(vk_st + 332);
+        const eh = read_u32(vk_st + 336);
+        mat4_perspective(vk_mat_proj, 45.0 * PHYS_PI / 180.0, to_float(ew) / to_float(eh), 0.1, 80.0);
+        mat4_mul(vk_mat_vp, vk_mat_proj, vk_mat_view);
+
+        write_u64(vk_p_arr_buf, fence);
+        dynlib_call(vkWaitForFences, dev, 1, vk_p_arr_buf, 1, VK_U64_MAX);
+        dynlib_call(vkResetFences, dev, 1, vk_p_arr_buf);
+
+        const acq = sext32(dynlib_call(vkAcquireNextImageKHR, dev, read_u64(vk_st + 56), VK_U64_MAX, img_avail, 0, vk_img_idx_buf));
+        if check (acq == VK_ERR_OUT_OF_DATE) {
+            write_i32(ui_state_buf + 24, 1);
+            continue;
+        };
+        if check ((acq != 0) and (acq != VK_SUBOPTIMAL)) {
+            continue;
+        };
+        const img_idx = read_u32(vk_img_idx_buf);
+
+        dynlib_call(vkResetCommandBuffer, cmd, 0);
+        dynlib_call(vkBeginCommandBuffer, cmd, vk_bi_buf);
+
+        write_u64(vk_rbi_buf + 24, read_u64(vk_fbs + (img_idx * 8)));
+        write_u32(vk_rbi_buf + 40, ew);
+        write_u32(vk_rbi_buf + 44, eh);
+        dynlib_call(vkCmdBeginRenderPass, cmd, vk_rbi_buf, 0);
+
+        write_f32(vk_viewport_buf + 0, 0.0);
+        write_f32(vk_viewport_buf + 4, 0.0);
+        write_f32(vk_viewport_buf + 8, to_float(ew));
+        write_f32(vk_viewport_buf + 12, to_float(eh));
+        write_f32(vk_viewport_buf + 16, 0.0);
+        write_f32(vk_viewport_buf + 20, 1.0);
+        write_i32(vk_scissor_buf + 0, 0);
+        write_i32(vk_scissor_buf + 4, 0);
+        write_u32(vk_scissor_buf + 8, ew);
+        write_u32(vk_scissor_buf + 12, eh);
+        dynlib_call(vkCmdSetViewport, cmd, 0, 1, vk_viewport_buf);
+        dynlib_call(vkCmdSetScissor, cmd, 0, 1, vk_scissor_buf);
+
+        var die_vis = 0.0;
+        if check (read_i32(ui_state_buf + 12) != STATE_READY) { set die_vis = 1.0; };
+        const die_visible = read_i32(ui_state_buf + 12) != STATE_READY;
+
+        mat4_from_dice(vk_mat_die);
+        mat4_mul(vk_mat_refl, vk_mat_mirror, vk_mat_die);
+
+        if check (ui_is_rtx() != 0) {
+            // RTX SDF ray-traced rounded die
+            dynlib_call(vkCmdBindPipeline, cmd, 0, rtx_pipe);
+            write_f32(vk_push_buf + 0, to_float(ew));
+            write_f32(vk_push_buf + 4, to_float(eh));
+            write_f32(vk_push_buf + 8, die_vis);
+            write_f32(vk_push_buf + 12, 0.0);
+            write_f32(vk_push_buf + 16, read_f64(dice_buf + 0));
+            write_f32(vk_push_buf + 20, read_f64(dice_buf + 8));
+            write_f32(vk_push_buf + 24, read_f64(dice_buf + 16));
+            write_f32(vk_push_buf + 28, 0.0);
+            write_f32(vk_push_buf + 32, read_f64(dice_buf + 48));
+            write_f32(vk_push_buf + 36, read_f64(dice_buf + 56));
+            write_f32(vk_push_buf + 40, read_f64(dice_buf + 64));
+            write_f32(vk_push_buf + 44, read_f64(dice_buf + 72));
+            dynlib_call(vkCmdPushConstants, cmd, layout, VK_SHADER_VF, 0, 48, vk_push_buf);
+            dynlib_call(vkCmdDraw, cmd, 3, 1, 0, 0);
+        } else {
+            const dvb = read_u64(vk_st + 136);
+            const dib = read_u64(vk_st + 152);
+            const pvb = read_u64(vk_st + 168);
+            const pib = read_u64(vk_st + 184);
+            const dic = read_u32(vk_st + 328);
+
+            // 1. Planar reflection
+            if check (die_visible) {
+                dynlib_call(vkCmdBindPipeline, cmd, 0, refl_pipe);
+                write_u64(vk_p_arr_buf, dvb);
+                dynlib_call(vkCmdBindVertexBuffers, cmd, 0, 1, vk_p_arr_buf, vk_off0_buf);
+                dynlib_call(vkCmdBindIndexBuffer, cmd, dib, 0, 1); // UINT32
+                mat4_mul(vk_mat_mvp, vk_mat_vp, vk_mat_refl);
+                memcpy_raw(vk_push_buf, vk_mat_mvp, 64);
+                memcpy_raw(vk_push_buf + 64, vk_mat_refl, 64);
+                write_f32(vk_push_buf + 128, 1.0);
+                write_f32(vk_push_buf + 132, 1.0);
+                write_f32(vk_push_buf + 136, 0.0);
+                write_f32(vk_push_buf + 140, 0.0);
+                dynlib_call(vkCmdPushConstants, cmd, layout, VK_SHADER_VF, 0, 144, vk_push_buf);
+                dynlib_call(vkCmdDrawIndexed, cmd, dic, 1, 0, 0, 0);
+            };
+
+            // 2. Matte reflective ground plane
+            dynlib_call(vkCmdBindPipeline, cmd, 0, plane_pipe);
+            write_u64(vk_p_arr_buf, pvb);
+            dynlib_call(vkCmdBindVertexBuffers, cmd, 0, 1, vk_p_arr_buf, vk_off0_buf);
+            dynlib_call(vkCmdBindIndexBuffer, cmd, pib, 0, 1);
+            mat4_mul(vk_mat_mvp, vk_mat_vp, vk_mat_ident);
+            memcpy_raw(vk_push_buf, vk_mat_mvp, 64);
+            memcpy_raw(vk_push_buf + 64, vk_mat_ident, 64);
+            write_f32(vk_push_buf + 128, read_f64(dice_buf + 0));
+            write_f32(vk_push_buf + 132, read_f64(dice_buf + 8));
+            write_f32(vk_push_buf + 136, read_f64(dice_buf + 16));
+            write_f32(vk_push_buf + 140, die_vis);
+            dynlib_call(vkCmdPushConstants, cmd, layout, VK_SHADER_VF, 0, 144, vk_push_buf);
+            dynlib_call(vkCmdDrawIndexed, cmd, 6, 1, 0, 0, 0);
+
+            // 3. Rounded-corner 6-sided die
+            if check (die_visible) {
+                dynlib_call(vkCmdBindPipeline, cmd, 0, die_pipe);
+                write_u64(vk_p_arr_buf, dvb);
+                dynlib_call(vkCmdBindVertexBuffers, cmd, 0, 1, vk_p_arr_buf, vk_off0_buf);
+                dynlib_call(vkCmdBindIndexBuffer, cmd, dib, 0, 1);
+                mat4_mul(vk_mat_mvp, vk_mat_vp, vk_mat_die);
+                memcpy_raw(vk_push_buf, vk_mat_mvp, 64);
+                memcpy_raw(vk_push_buf + 64, vk_mat_die, 64);
+                write_f32(vk_push_buf + 128, 0.0);
+                write_f32(vk_push_buf + 132, 1.0);
+                write_f32(vk_push_buf + 136, 0.0);
+                write_f32(vk_push_buf + 140, 0.0);
+                dynlib_call(vkCmdPushConstants, cmd, layout, VK_SHADER_VF, 0, 144, vk_push_buf);
+                dynlib_call(vkCmdDrawIndexed, cmd, dic, 1, 0, 0, 0);
+            };
+        };
+
+        // 4. HUD overlay (text + FPS + RTX pill + speaker & volume bars)
+        dynlib_call(vkCmdBindPipeline, cmd, 0, hud_pipe);
+        var rtx_f = 0.0;
+        if check (ui_is_rtx() != 0) { set rtx_f = 1.0; };
+        var muted_f = 0.0;
+        if check (audio_is_muted() != 0) { set muted_f = 1.0; };
+        write_f32(vk_push_buf + 0, to_float(ew));
+        write_f32(vk_push_buf + 4, to_float(eh));
+        write_f32(vk_push_buf + 8, cur_fps);
+        write_f32(vk_push_buf + 12, rtx_f);
+        write_f32(vk_push_buf + 16, muted_f);
+        write_f32(vk_push_buf + 20, audio_get_volume());
+        write_f32(vk_push_buf + 24, 0.0);
+        write_f32(vk_push_buf + 28, 0.0);
+        dynlib_call(vkCmdPushConstants, cmd, layout, VK_SHADER_VF, 0, 32, vk_push_buf);
+        dynlib_call(vkCmdDraw, cmd, 3, 1, 0, 0);
+
+        dynlib_call(vkCmdEndRenderPass, cmd);
+        dynlib_call(vkEndCommandBuffer, cmd);
+
+        const rd_sem_ptr = vk_render_done + (img_idx * 8);
+        write_u64(vk_si_buf + 64, rd_sem_ptr);
+        dynlib_call(vkQueueSubmit, queue, 1, vk_si_buf, fence);
+
+        write_u64(vk_pi_buf + 24, rd_sem_ptr);
+        const pres = sext32(dynlib_call(vkQueuePresentKHR, queue, vk_pi_buf));
+        if check ((pres == VK_ERR_OUT_OF_DATE) or (pres == VK_SUBOPTIMAL)) {
+            write_i32(ui_state_buf + 24, 1);
+        };
+    };
+
+    // Shutdown
+    audio_stop();
+    dynlib_call(vkDeviceWaitIdle, dev);
+    dynlib_call(vkDestroySemaphore, dev, img_avail, 0);
+    const final_sc = read_u32(vk_st + 64);
+    var ci = 0;
+    loop {
+        if check (ci >= final_sc) { break; };
+        dynlib_call(vkDestroySemaphore, dev, read_u64(vk_render_done + (ci * 8)), 0);
+        dynlib_call(vkDestroyFramebuffer, dev, read_u64(vk_fbs + (ci * 8)), 0);
+        dynlib_call(vkDestroyImageView, dev, read_u64(vk_sc_views + (ci * 8)), 0);
+        set ci = ci + 1;
+    };
+    dynlib_call(vkDestroyFence, dev, fence, 0);
+    dynlib_call(vkDestroyCommandPool, dev, cpool, 0);
+    dynlib_call(vkDestroyBuffer, dev, read_u64(vk_st + 136), 0); dynlib_call(vkFreeMemory, dev, read_u64(vk_st + 144), 0);
+    dynlib_call(vkDestroyBuffer, dev, read_u64(vk_st + 152), 0); dynlib_call(vkFreeMemory, dev, read_u64(vk_st + 160), 0);
+    dynlib_call(vkDestroyBuffer, dev, read_u64(vk_st + 168), 0); dynlib_call(vkFreeMemory, dev, read_u64(vk_st + 176), 0);
+    dynlib_call(vkDestroyBuffer, dev, read_u64(vk_st + 184), 0); dynlib_call(vkFreeMemory, dev, read_u64(vk_st + 192), 0);
+    dynlib_call(vkDestroyPipeline, dev, die_pipe, 0);
+    dynlib_call(vkDestroyPipeline, dev, refl_pipe, 0);
+    dynlib_call(vkDestroyPipeline, dev, plane_pipe, 0);
+    dynlib_call(vkDestroyPipeline, dev, hud_pipe, 0);
+    dynlib_call(vkDestroyPipeline, dev, rtx_pipe, 0);
+    dynlib_call(vkDestroyShaderModule, dev, die_vs, 0);
+    dynlib_call(vkDestroyShaderModule, dev, die_fs, 0);
+    dynlib_call(vkDestroyShaderModule, dev, plane_vs, 0);
+    dynlib_call(vkDestroyShaderModule, dev, plane_fs, 0);
+    dynlib_call(vkDestroyShaderModule, dev, hud_vs, 0);
+    dynlib_call(vkDestroyShaderModule, dev, hud_fs, 0);
+    dynlib_call(vkDestroyShaderModule, dev, rtx_fs, 0);
+    dynlib_call(vkDestroyPipelineLayout, dev, layout, 0);
+    dynlib_call(vkDestroyRenderPass, dev, rp, 0);
+    dynlib_call(vkDestroyImageView, dev, read_u64(vk_st + 88), 0); dynlib_call(vkDestroyImage, dev, read_u64(vk_st + 72), 0); dynlib_call(vkFreeMemory, dev, read_u64(vk_st + 80), 0);
+    dynlib_call(vkDestroyImageView, dev, read_u64(vk_st + 112), 0); dynlib_call(vkDestroyImage, dev, read_u64(vk_st + 96), 0); dynlib_call(vkFreeMemory, dev, read_u64(vk_st + 104), 0);
+    dynlib_call(vkDestroySwapchainKHR, dev, read_u64(vk_st + 56), 0);
+    dynlib_call(vkDestroyDevice, dev, 0);
+    dynlib_call(vkDestroySurfaceKHR, inst, vk_surf, 0);
+    dynlib_call(vkDestroyInstance, inst, 0);
+    wl_window_destroy();
+    return 0;
+}
+
+const dice_rc = hashed_dice_run();
+assert dice_rc == 0, "dice renderer failed";
