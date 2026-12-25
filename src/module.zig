@@ -126,6 +126,11 @@ pub const Module = struct {
             }
         }.lessThan);
 
+        std.mem.sort(ChildModule, children.items, {}, struct {
+            fn lessThan(_: void, a: ChildModule, b: ChildModule) bool {
+                return std.mem.lessThan(u8, a.name, b.name);
+            }
+        }.lessThan);
         mod.children = try children.toOwnedSlice(allocator);
         return mod;
     }

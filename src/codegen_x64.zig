@@ -53,7 +53,13 @@ const ProcDef = struct {
     params: []const ast.ProcParam,
     returns: []const ast.ProcReturn,
     body: *const ast.Expr,
+    returns_float: bool = false,
 };
+
+fn isFloatTypeName(name: ?[]const u8) bool {
+    const n = name orelse return false;
+    return std.mem.eql(u8, n, "float") or std.mem.eql(u8, n, "f32") or std.mem.eql(u8, n, "f64");
+}
 
 const LoopCtx = struct {
     start_label: usize,
@@ -108,6 +114,7 @@ pub const Emitter = struct {
     loops: std.ArrayListUnmanaged(LoopCtx) = .empty,
     blocks: std.ArrayListUnmanaged(BlockCtx) = .empty,
     next_slot: i32 = 0,
+    min_slot: i32 = 0,
     comptime_values: *const std.AutoHashMapUnmanaged(*const ast.Expr, value.Value),
     // Tracks whether the most recently emitted expression produced a string (len in rcx)
     last_is_string: bool = false,
@@ -212,6 +219,7 @@ pub const Emitter = struct {
             self.next_slot -= 8;
             len_slot = self.next_slot;
         }
+        if (self.next_slot < self.min_slot) self.min_slot = self.next_slot;
         const loc: Local = .{
             .name = name,
             .slot = slot,
@@ -247,12 +255,20 @@ pub const Emitter = struct {
         try self.emitBytes(&.{ 0x4C, 0x8B, 0x18 });
     }
 
-    /// Calls function pointer in `r11` with 16-byte aligned stack (preserves rsp via callee-saved r12).
+    /// Calls function pointer in `r11` with 16-byte aligned stack (preserves callee-saved r12).
     fn emitAlignedCallR11(self: *Emitter) !void {
+        try self.emitBytes(&.{ 0x41, 0x54 }); // push r12
         try self.emitBytes(&.{ 0x49, 0x89, 0xE4 }); // mov r12, rsp
         try self.emitBytes(&.{ 0x48, 0x83, 0xE4, 0xF0 }); // and rsp, -16
         try self.emitBytes(&.{ 0x41, 0xFF, 0xD3 }); // call r11
         try self.emitBytes(&.{ 0x4C, 0x89, 0xE4 }); // mov rsp, r12
+        try self.emitBytes(&.{ 0x41, 0x5C }); // pop r12
+    }
+
+    fn allocTempSlot(self: *Emitter) i32 {
+        self.next_slot -= 8;
+        if (self.next_slot < self.min_slot) self.min_slot = self.next_slot;
+        return self.next_slot;
     }
 
     fn emitStoreSlot(self: *Emitter, slot: i32) !void {
@@ -440,6 +456,7 @@ pub const Emitter = struct {
         // Save caller state
         const saved_locals = self.locals;
         const saved_next_slot = self.next_slot;
+        const saved_min_slot = self.min_slot;
         const saved_in_proc = self.in_proc;
         const saved_epilogue = self.proc_epilogue_label;
         const saved_ret_fields = self.proc_return_fields;
@@ -448,6 +465,7 @@ pub const Emitter = struct {
 
         self.locals = .empty;
         self.next_slot = 0;
+        self.min_slot = 0;
         self.in_proc = true;
         const epilogue_lbl = try self.newLabel();
         self.proc_epilogue_label = epilogue_lbl;
@@ -460,13 +478,17 @@ pub const Emitter = struct {
         }
         self.proc_return_fields = try ret_fields_list.toOwnedSlice(self.allocator);
 
-        // Prologue: push rbp; mov rbp, rsp; sub rsp, 512
+        // Prologue: push rbp; mov rbp, rsp; sub rsp, <patched frame size>
         try self.emitBytes(&.{ 0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC });
+        const frame_patch_off = self.code.items.len;
         try self.emitU32(512);
 
         // Spill register params (rdi, rsi, rdx, rcx, r8, r9) into local slots
         for (pd.params, 0..) |p, i| {
             const loc = try self.allocLocal(p.name, false);
+            if (isFloatTypeName(p.type_name)) {
+                self.locals.items[self.locals.items.len - 1].is_float = true;
+            }
             switch (i) {
                 0 => try self.emitBytes(&.{ 0x48, 0x89, 0xBD }), // mov [rbp + slot], rdi
                 1 => try self.emitBytes(&.{ 0x48, 0x89, 0xB5 }), // mov [rbp + slot], rsi
@@ -480,6 +502,11 @@ pub const Emitter = struct {
         }
 
         try self.emitExpr(pd.body);
+
+        // Patch frame size to cover all locals and temp slots (16-byte aligned + headroom).
+        const needed: u32 = @intCast(-self.min_slot);
+        const frame_sz: u32 = std.mem.alignForward(u32, needed + 64, 16);
+        std.mem.writeInt(u32, self.code.items[frame_patch_off..][0..4], frame_sz, .little);
 
         self.bindLabel(epilogue_lbl);
         // Epilogue: mov rsp, rbp; pop rbp; ret
@@ -496,6 +523,7 @@ pub const Emitter = struct {
         // Restore caller state
         self.locals = saved_locals;
         self.next_slot = saved_next_slot;
+        self.min_slot = saved_min_slot;
         self.in_proc = saved_in_proc;
         self.proc_epilogue_label = saved_epilogue;
         self.proc_return_fields = saved_ret_fields;
@@ -630,8 +658,13 @@ pub const Emitter = struct {
                     try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
                 } else {
                     var found_g: ?GlobalVar = null;
-                    for (self.global_vars.items) |gv| {
-                        if (std.mem.eql(u8, gv.name, name)) found_g = gv;
+                    var gi = self.global_vars.items.len;
+                    while (gi > 0) {
+                        gi -= 1;
+                        if (std.mem.eql(u8, self.global_vars.items[gi].name, name)) {
+                            found_g = self.global_vars.items[gi];
+                            break;
+                        }
                     }
                     const gv = found_g orelse return error.UndefinedVariable;
                     // mov r11, imm64 (patched to globals_vaddr + gv.slot_idx * 8)
@@ -727,12 +760,14 @@ pub const Emitter = struct {
             .const_decl => |d| {
                 if (d.value.* == .proc_lit) {
                     const lbl = try self.newLabel();
+                    const ret_flt = d.value.proc_lit.returns.len == 1 and isFloatTypeName(d.value.proc_lit.returns[0].type_name);
                     const pd: ProcDef = .{
                         .name = d.name,
                         .label = lbl,
                         .params = d.value.proc_lit.params,
                         .returns = d.value.proc_lit.returns,
                         .body = d.value.proc_lit.body,
+                        .returns_float = ret_flt,
                     };
                     try self.procs.append(self.allocator, pd);
                     try self.emitProcBody(pd);
@@ -852,9 +887,19 @@ pub const Emitter = struct {
             },
             .unary => |u| {
                 try self.emitExpr(u.operand);
+                const op_flt = self.last_is_float;
                 switch (u.op) {
-                    .neg => try self.emitBytes(&.{ 0x48, 0xF7, 0xD8 }), // neg rax
-                    .pos => {},
+                    .neg => {
+                        if (op_flt) {
+                            // Flip IEEE-754 f64 sign bit
+                            try self.emitBytes(&.{ 0x48, 0xB9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80 }); // mov rcx, 0x8000000000000000
+                            try self.emitBytes(&.{ 0x48, 0x31, 0xC8 }); // xor rax, rcx
+                            self.last_is_float = true;
+                        } else {
+                            try self.emitBytes(&.{ 0x48, 0xF7, 0xD8 }); // neg rax
+                        }
+                    },
+                    .pos => self.last_is_float = op_flt,
                     .not => try self.emitBytes(&.{ 0x48, 0xF7, 0xD0 }), // not rax
                 }
                 try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
@@ -1203,8 +1248,7 @@ pub const Emitter = struct {
                         var tmp_slots: [13]i32 = .{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
                         for (0..n) |i| {
                             try self.emitExpr(c.args[i].value);
-                            self.next_slot -= 8;
-                            tmp_slots[i] = self.next_slot;
+                            tmp_slots[i] = self.allocTempSlot();
                             try self.emitStoreSlot(tmp_slots[i]);
                         }
                         const arg_count = if (n > 0) n - 1 else 0;
@@ -1247,6 +1291,70 @@ pub const Emitter = struct {
                         try self.emitBytes(&.{ 0x4C, 0x89, 0xE4 }); // mov rsp, r12
                         try self.emitBytes(&.{ 0x41, 0x5C }); // pop r12
                         try self.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+                        self.last_is_string = false;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "dynlib_call_f64")) {
+                        // dynlib_call_f64(fn_ptr, a0..a3) -> f64 in rax (SysV xmm0..xmm3 -> xmm0)
+                        const n = @min(c.args.len, 5);
+                        var tmp_slots: [5]i32 = .{ 0, 0, 0, 0, 0 };
+                        for (0..n) |i| {
+                            try self.emitExpr(c.args[i].value);
+                            if (i > 0 and !self.last_is_float) {
+                                try self.emitBytes(&.{ 0xF2, 0x48, 0x0F, 0x2A, 0xC0 }); // cvtsi2sd xmm0, rax
+                                try self.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x7E, 0xC0 }); // movq rax, xmm0
+                            }
+                            tmp_slots[i] = self.allocTempSlot();
+                            try self.emitStoreSlot(tmp_slots[i]);
+                        }
+                        try self.emitLoadSlot(tmp_slots[0]);
+                        try self.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
+                        const arg_count = if (n > 0) n - 1 else 0;
+                        for (0..arg_count) |i| {
+                            try self.emitLoadSlot(tmp_slots[1 + i]);
+                            const modrm: u8 = switch (i) {
+                                0 => 0xC0, // xmm0
+                                1 => 0xC8, // xmm1
+                                2 => 0xD0, // xmm2
+                                3 => 0xD8, // xmm3
+                                else => unreachable,
+                            };
+                            try self.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x6E, modrm }); // movq xmmN, rax
+                        }
+                        try self.emitAlignedCallR11();
+                        try self.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x7E, 0xC0 }); // movq rax, xmm0
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        self.last_is_float = true;
+                        self.last_is_string = false;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "to_int")) {
+                        try self.emitExpr(c.args[0].value);
+                        if (self.last_is_float) {
+                            try self.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x6E, 0xC0 }); // movq xmm0, rax
+                            try self.emitBytes(&.{ 0xF2, 0x48, 0x0F, 0x2C, 0xC0 }); // cvttsd2si rax, xmm0
+                        }
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        self.last_is_float = false;
+                        self.last_is_string = false;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "to_float")) {
+                        try self.emitExpr(c.args[0].value);
+                        if (!self.last_is_float) {
+                            try self.emitBytes(&.{ 0xF2, 0x48, 0x0F, 0x2A, 0xC0 }); // cvtsi2sd xmm0, rax
+                            try self.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x7E, 0xC0 }); // movq rax, xmm0
+                        }
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        self.last_is_float = true;
+                        self.last_is_string = false;
+                        return;
+                    }
+                    if (std.mem.eql(u8, name, "sext32")) {
+                        try self.emitExpr(c.args[0].value);
+                        try self.emitBytes(&.{ 0x48, 0x63, 0xC0 }); // movsxd rax, eax
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
+                        self.last_is_float = false;
                         self.last_is_string = false;
                         return;
                     }
@@ -1560,6 +1668,10 @@ pub const Emitter = struct {
                         const n = @min(c.args.len, 6);
                         for (0..n) |i| {
                             try self.emitExpr(c.args[i].value);
+                            if (i < pd.params.len and isFloatTypeName(pd.params[i].type_name) and !self.last_is_float) {
+                                try self.emitBytes(&.{ 0xF2, 0x48, 0x0F, 0x2A, 0xC0 }); // cvtsi2sd xmm0, rax
+                                try self.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x7E, 0xC0 }); // movq rax, xmm0
+                            }
                             try self.emit(0x50); // push arg
                         }
                         var idx = n;
@@ -1585,6 +1697,7 @@ pub const Emitter = struct {
                             try self.emitPanicMsg("panic: procedure failed\n");
                             self.bindLabel(ok_lbl);
                         }
+                        self.last_is_float = pd.returns_float;
                         if (pd.returns.len > 1) {
                             self.last_is_array = true;
                             self.last_arr_len = pd.returns.len;
@@ -2132,7 +2245,14 @@ fn emitModuleRecursive(emitter: *Emitter, allocator: std.mem.Allocator, mod: *co
     }
     if (mod.program) |prog| {
         for (prog.links) |l| {
-            try emitter.needed_libs.append(allocator, l.spec);
+            var dup = false;
+            for (emitter.needed_libs.items) |existing| {
+                if (std.mem.eql(u8, existing, l.spec)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) try emitter.needed_libs.append(allocator, l.spec);
         }
         for (prog.exprs, 0..) |expr, i| {
             emitter.next_debug_line = @intCast(i + 1);
@@ -2163,14 +2283,20 @@ pub fn compileModuleToElf64(
     // 2. Emit x86_64 code
     var emitter = Emitter.init(allocator, &ev.comptime_values);
     emitter.source_name = mod.path;
-    // Function prologue: push rbp; mov rbp, rsp; sub rsp, 1024
+    // Function prologue: push rbp; mov rbp, rsp; sub rsp, <patched frame size>
     try emitter.emitBytes(&.{ 0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC });
+    const main_frame_patch_off = emitter.code.items.len;
     try emitter.emitU32(1024);
 
     // Emit runtime decimal integer printing helper
     try emitter.emitPrintIntHelper();
 
     try emitModuleRecursive(&emitter, allocator, mod);
+
+    // Patch main frame size to cover all top-level locals and temp slots.
+    const main_needed: u32 = @intCast(-emitter.min_slot);
+    const main_frame_sz: u32 = std.mem.alignForward(u32, main_needed + 64, 16);
+    std.mem.writeInt(u32, emitter.code.items[main_frame_patch_off..][0..4], main_frame_sz, .little);
 
     // Exit cleanly with status 0
     try emitter.emitExit(0);
