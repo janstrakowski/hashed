@@ -154,6 +154,10 @@ pub const TypedExprKind = union(enum) {
         value: ?*TypedExpr,
     },
     proc_ref: ProcId,
+    builtin_call: struct {
+        name: []const u8,
+        args: []const *TypedExpr,
+    },
 };
 
 pub const TypedStringPart = union(enum) {
@@ -217,6 +221,7 @@ pub const TypedModule = struct {
         key: SpecKey,
         proc_id: ProcId,
     }) = .empty,
+    links: std.ArrayListUnmanaged(ast.LibDirective) = .empty,
     nostdlib: bool = false,
 };
 
@@ -268,12 +273,39 @@ pub const Sema = struct {
     }
 
     pub fn analyzeProgram(self: *Sema, prog: ast.Program) SemaError!*TypedModule {
-        self.module.nostdlib = prog.nostdlib;
+        if (prog.nostdlib) self.module.nostdlib = true;
+        for (prog.links) |l| {
+            var dup = false;
+            for (self.module.links.items) |existing| {
+                if (std.mem.eql(u8, existing.spec, l.spec)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) try self.module.links.append(self.allocator, l);
+        }
         for (prog.exprs) |expr| {
             const te = try self.analyzeExpr(expr, null);
             try self.module.top_exprs.append(self.allocator, te);
         }
         return &self.module;
+    }
+
+    /// Flatten a module tree (`*const module.Module`) in post-order dependency order
+    /// (children before parent), collecting `link` directives into `self.module.links`.
+    pub fn analyzeModuleTree(self: *Sema, root: anytype) SemaError!*TypedModule {
+        try self.flattenModuleRecursive(root);
+        return &self.module;
+    }
+
+    fn flattenModuleRecursive(self: *Sema, mod: anytype) SemaError!void {
+        for (mod.children) |child| {
+            if (child.module.is_c or child.module.is_so) continue;
+            try self.flattenModuleRecursive(child.module);
+        }
+        if (mod.program) |prog| {
+            _ = try self.analyzeProgram(prog);
+        }
     }
 
     pub fn resolveTypeExpr(self: *Sema, te: *const ast.TypeExpr) SemaError!TypeId {
@@ -645,6 +677,41 @@ pub const Sema = struct {
                 break :blk try self.allocExpr(res_ty, .{ .unary = .{ .op = u.op, .operand = opd } });
             },
             .call => |c| blk: {
+                // Recognize low-level host/FFI/memory builtins unless shadowed by a local/global binding.
+                if (c.callee.* == .ident and isBuiltinName(c.callee.ident)) {
+                    const bname = c.callee.ident;
+                    const is_shadowed = if (self.resolveBinding(bname, null)) |_| true else |_| false;
+                    if (!is_shadowed) {
+                        const bargs = try self.allocator.alloc(*TypedExpr, c.args.len);
+                        if (std.mem.eql(u8, bname, "proc_ptr") and c.args.len == 1 and c.args[0].value.* == .ident) {
+                            const target_name = c.args[0].value.ident;
+                            var found_pid: ?ProcId = null;
+                            if (self.resolveBinding(target_name, null)) |slot| {
+                                found_pid = slot.proc_id;
+                            } else |_| {}
+                            if (found_pid == null) {
+                                for (self.proc_map.items) |pm| {
+                                    if (std.mem.eql(u8, pm.name, target_name)) {
+                                        found_pid = pm.proc_id;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (found_pid) |pid| {
+                                bargs[0] = try self.allocExpr(self.types.t_u64, .{ .proc_ref = pid });
+                            } else {
+                                bargs[0] = try self.analyzeExpr(c.args[0].value, null);
+                            }
+                        } else {
+                            for (c.args, 0..) |a, i| bargs[i] = try self.analyzeExpr(a.value, null);
+                        }
+                        const rty = self.builtinReturnType(bname);
+                        break :blk try self.allocExpr(rty, .{ .builtin_call = .{
+                            .name = bname,
+                            .args = bargs,
+                        } });
+                    }
+                }
                 // Uniform method access desugaring (spec §6.2):
                 //   v.m(a1, ...)  -> (v.:m)(v, a1, ...)
                 //   v.m[a1, ...]  -> (v.:m)[v, a1, ...]
@@ -999,6 +1066,47 @@ pub const Sema = struct {
         return pid;
     }
 
+    fn builtinReturnType(self: *Sema, name: []const u8) TypeId {
+        if (std.mem.eql(u8, name, "read_f32") or
+            std.mem.eql(u8, name, "read_f64") or
+            std.mem.eql(u8, name, "dynlib_call_f64") or
+            std.mem.eql(u8, name, "to_float") or
+            std.mem.eql(u8, name, "i64_to_f64") or
+            std.mem.eql(u8, name, "bits_to_f32") or
+            std.mem.eql(u8, name, "bits_to_f64"))
+            return self.types.t_f64;
+        if (std.mem.eql(u8, name, "write_u8") or
+            std.mem.eql(u8, name, "write_u16") or
+            std.mem.eql(u8, name, "write_i16") or
+            std.mem.eql(u8, name, "write_u32") or
+            std.mem.eql(u8, name, "write_i32") or
+            std.mem.eql(u8, name, "write_u64") or
+            std.mem.eql(u8, name, "write_i64") or
+            std.mem.eql(u8, name, "write_f32") or
+            std.mem.eql(u8, name, "write_f64") or
+            std.mem.eql(u8, name, "memcpy_raw") or
+            std.mem.eql(u8, name, "mem_copy") or
+            std.mem.eql(u8, name, "mem_zero") or
+            std.mem.eql(u8, name, "print") or
+            std.mem.eql(u8, name, "println") or
+            std.mem.eql(u8, name, "eprint") or
+            std.mem.eql(u8, name, "eprintln"))
+            return self.types.t_unit;
+        if (std.mem.eql(u8, name, "sext32") or
+            std.mem.eql(u8, name, "read_i16") or
+            std.mem.eql(u8, name, "read_i32") or
+            std.mem.eql(u8, name, "read_i64") or
+            std.mem.eql(u8, name, "to_int") or
+            std.mem.eql(u8, name, "f64_to_i64") or
+            std.mem.eql(u8, name, "syscall"))
+            return self.types.t_i64;
+        if (std.mem.eql(u8, name, "str_concat") or std.mem.eql(u8, name, "fs_read_all"))
+            return self.types.t_string;
+        if (std.mem.eql(u8, name, "fs_exists"))
+            return self.types.t_bool;
+        return self.types.t_u64;
+    }
+
     /// Static specialization / monomorphization (spec §5.4).
     /// Instantiates a proc taking abstract supertype param(s) with concrete arg types
     /// and enforces `Stack` / `Heap` allocation capability rules.
@@ -1054,6 +1162,67 @@ pub const Sema = struct {
         return spec_id;
     }
 };
+
+pub fn isBuiltinName(name: []const u8) bool {
+    const builtins = [_][]const u8{
+        "alloc_buf",
+        "read_u8",
+        "read_u16",
+        "read_i16",
+        "read_u32",
+        "read_i32",
+        "read_u64",
+        "read_i64",
+        "read_f32",
+        "read_f64",
+        "write_u8",
+        "write_u16",
+        "write_i16",
+        "write_u32",
+        "write_i32",
+        "write_u64",
+        "write_i64",
+        "write_f32",
+        "write_f64",
+        "memcpy_raw",
+        "mem_copy",
+        "mem_zero",
+        "sext32",
+        "to_int",
+        "to_float",
+        "f64_to_i64",
+        "i64_to_f64",
+        "f32_to_bits",
+        "bits_to_f32",
+        "f64_to_bits",
+        "bits_to_f64",
+        "str_ptr",
+        "str_len",
+        "len",
+        "str_concat",
+        "print",
+        "println",
+        "eprint",
+        "eprintln",
+        "dynlib_open",
+        "dynlib_sym",
+        "dynlib_close",
+        "dynlib_call",
+        "dynlib_call_f64",
+        "proc_ptr",
+        "syscall",
+        "monotonic_ns",
+        "realtime_ns",
+        "rand_u64",
+        "fs_exists",
+        "fs_read_all",
+        "fs_write_all",
+    };
+    for (builtins) |b| {
+        if (std.mem.eql(u8, name, b)) return true;
+    }
+    return false;
+}
 
 fn parseForTest(alloc: std.mem.Allocator, src: []const u8) !ast.Program {
     const tokens = try lexer.Lexer.tokenizeAll(alloc, src);

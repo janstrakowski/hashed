@@ -958,3 +958,149 @@ test "spec §11.1/§11.3: built zig-out/lib/libhashed_std.so has .text, non-SHF_
     try std.testing.expect(saw_bc);
     try std.testing.expect(saw_meta);
 }
+
+fn runNativeBytecodeElf(alloc: std.mem.Allocator, io: std.Io, elf: []const u8, path: []const u8) ![]const u8 {
+    {
+        const f = try std.Io.Dir.createFileAbsolute(io, path, .{ .permissions = std.Io.File.Permissions.fromMode(0o755) });
+        defer f.close(io);
+        try f.writeStreamingAll(io, elf);
+    }
+    const res = try std.process.run(alloc, io, .{ .argv = &.{path} });
+    try std.testing.expect(res.term == .exited);
+    try std.testing.expectEqual(@as(u8, 0), res.term.exited);
+    return res.stdout;
+}
+
+test "spec §12: native bytecode multi-module flattening and globals accessed from procs" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const io = std.testing.io;
+
+    const child_src =
+        \\var g_base: i64 = 100;
+        \\proc add_base(x: i64) -> i64 {
+        \\    g_base = g_base + x;
+        \\    return g_base;
+        \\}
+    ;
+    const root_src =
+        \\const r1: i64 = add_base(23);
+        \\const r2: i64 = add_base(5);
+        \\println(r1 + r2);
+    ;
+    var child_mod: module_mod.Module = .{
+        .name = "child",
+        .path = "child.hd",
+        .is_dir = false,
+        .program = try parse(alloc, child_src),
+    };
+    const children = [_]module_mod.ChildModule{
+        .{ .name = "child", .module = &child_mod },
+    };
+    const root_mod: module_mod.Module = .{
+        .name = "root",
+        .path = "root.hd",
+        .is_dir = false,
+        .program = try parse(alloc, root_src),
+        .children = &children,
+    };
+
+    var ts = try types_mod.TypeStore.init(alloc);
+    defer ts.deinit();
+    var sema = try sema_mod.Sema.init(alloc, &ts);
+    const typed = try sema.analyzeModuleTree(&root_mod);
+    const bmod = try bc.lowerToBytecode(alloc, &ts, typed);
+    const elf = try codegen_x64.compileBytecodeToElf64WithOptions(alloc, bmod, .{ .is_static = true });
+    const stdout = try runNativeBytecodeElf(alloc, io, elf, "/tmp/hashed_spec_multimod_globals");
+    // 123 + 128 = 251
+    try std.testing.expectEqualStrings("251", stdout);
+}
+
+test "spec §12: native bytecode alloc_buf, read/write u32/f64, sext32, and float-bit casts" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const io = std.testing.io;
+
+    const src =
+        \\const buf = alloc_buf(32);
+        \\write_u32(buf, 0xFFFFFFFE);
+        \\const u = read_u32(buf);
+        \\const s = sext32(u);
+        \\write_f64(buf + 8, 42.5);
+        \\const f = read_f64(buf + 8);
+        \\const fi = f64_to_i64(f);
+        \\const bits = f64_to_bits(f);
+        \\const f2 = bits_to_f64(bits);
+        \\const f2i = f64_to_i64(f2);
+        \\println(s + fi + f2i);
+    ;
+    const prog = try parse(alloc, src);
+    var ts = try types_mod.TypeStore.init(alloc);
+    defer ts.deinit();
+    var sema = try sema_mod.Sema.init(alloc, &ts);
+    const typed = try sema.analyzeProgram(prog);
+    const bmod = try bc.lowerToBytecode(alloc, &ts, typed);
+    const elf = try codegen_x64.compileBytecodeToElf64WithOptions(alloc, bmod, .{ .is_static = false, .nostdlib = true });
+    const stdout = try runNativeBytecodeElf(alloc, io, elf, "/tmp/hashed_spec_buf_casts");
+    // -2 + 42 + 42 = 82
+    try std.testing.expectEqualStrings("82", stdout);
+}
+
+test "spec §12: native bytecode dynlib_call_f64 calls libm sqrt(144.0)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const io = std.testing.io;
+
+    const src =
+        \\const libm = dynlib_open("libm.so.6");
+        \\const fn_sqrt = dynlib_sym(libm, "sqrt");
+        \\const r = dynlib_call_f64(fn_sqrt, 144.0);
+        \\println(f64_to_i64(r));
+        \\dynlib_close(libm);
+    ;
+    const prog = try parse(alloc, src);
+    var ts = try types_mod.TypeStore.init(alloc);
+    defer ts.deinit();
+    var sema = try sema_mod.Sema.init(alloc, &ts);
+    const typed = try sema.analyzeProgram(prog);
+    const bmod = try bc.lowerToBytecode(alloc, &ts, typed);
+    const elf = try codegen_x64.compileBytecodeToElf64WithOptions(alloc, bmod, .{ .is_static = false, .nostdlib = true });
+    const stdout = try runNativeBytecodeElf(alloc, io, elf, "/tmp/hashed_spec_dynlib_f64");
+    try std.testing.expectEqualStrings("12", stdout);
+}
+
+test "spec §12: native bytecode proc_ptr C callback trampoline invoked by libc qsort" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const io = std.testing.io;
+
+    const src =
+        \\proc cmp_i32(pa: u64, pb: u64) -> i64 {
+        \\    const a = read_i32(pa);
+        \\    const b = read_i32(pb);
+        \\    return a - b;
+        \\}
+        \\const buf = alloc_buf(12);
+        \\write_i32(buf + 0, 30);
+        \\write_i32(buf + 4, 10);
+        \\write_i32(buf + 8, 20);
+        \\const libc = dynlib_open("libc.so.6");
+        \\const fn_qsort = dynlib_sym(libc, "qsort");
+        \\const cb = proc_ptr(cmp_i32);
+        \\dynlib_call(fn_qsort, buf, 3, 4, cb);
+        \\println(read_i32(buf + 0) * 10000 + read_i32(buf + 4) * 100 + read_i32(buf + 8));
+    ;
+    const prog = try parse(alloc, src);
+    var ts = try types_mod.TypeStore.init(alloc);
+    defer ts.deinit();
+    var sema = try sema_mod.Sema.init(alloc, &ts);
+    const typed = try sema.analyzeProgram(prog);
+    const bmod = try bc.lowerToBytecode(alloc, &ts, typed);
+    const elf = try codegen_x64.compileBytecodeToElf64WithOptions(alloc, bmod, .{ .is_static = false, .nostdlib = true });
+    const stdout = try runNativeBytecodeElf(alloc, io, elf, "/tmp/hashed_spec_proc_ptr_qsort");
+    try std.testing.expectEqualStrings("102030", stdout);
+}

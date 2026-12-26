@@ -607,6 +607,8 @@ pub const Vm = struct {
 
     /// Memory slots with per-slot READ_ONLY protection bitmap for const traps.
     slots: std.ArrayListUnmanaged(SlotEntry) = .empty,
+    /// Module-level global variable slots.
+    globals: std.ArrayListUnmanaged(RegVal) = .empty,
     /// Dedicated 1-bit failure flag (`FF`).
     ff: bool = false,
     panic_msg: ?[]const u8 = null,
@@ -622,6 +624,7 @@ pub const Vm = struct {
 
     pub fn deinit(self: *Vm) void {
         self.slots.deinit(self.allocator);
+        self.globals.deinit(self.allocator);
         self.registered_modules.deinit(self.allocator);
     }
 
@@ -636,6 +639,11 @@ pub const Vm = struct {
     }
 
     pub fn runEntry(self: *Vm, mod: bc.BcModule) VmError!RegVal {
+        if (self.globals.items.len < mod.global_count) {
+            const old_len = self.globals.items.len;
+            try self.globals.resize(self.allocator, mod.global_count);
+            for (old_len..mod.global_count) |i| self.globals.items[i] = .unit;
+        }
         return self.execProc(mod, mod.entry_proc_id, &.{});
     }
 
@@ -1135,6 +1143,21 @@ pub const Vm = struct {
                     });
                     regs[inst.dst] = .{ .bool_val = true };
                 },
+                .load_global => {
+                    if (inst.aux < self.globals.items.len) {
+                        regs[inst.dst] = self.globals.items[inst.aux];
+                    } else {
+                        regs[inst.dst] = .unit;
+                    }
+                },
+                .store_global => {
+                    if (inst.aux >= self.globals.items.len) {
+                        const old_len = self.globals.items.len;
+                        try self.globals.resize(self.allocator, inst.aux + 1);
+                        for (old_len..inst.aux + 1) |gi| self.globals.items[gi] = .unit;
+                    }
+                    self.globals.items[inst.aux] = regs[inst.a];
+                },
                 .host_call => {
                     const hk: bc.HostCallKind = @enumFromInt(inst.aux);
                     regs[inst.dst] = try self.execHostCall(hk, regs[inst.a], regs[inst.b]);
@@ -1339,7 +1362,56 @@ pub const Vm = struct {
                 var prng = std.Random.DefaultPrng.init(seed);
                 return .{ .int_val = @bitCast(prng.random().int(u64)) };
             },
-            .dynlib_open, .dynlib_sym, .dynlib_close, .dynlib_call => {
+            .sext32 => {
+                const v: i32 = @truncate(a.asI64());
+                return .{ .int_val = v };
+            },
+            .i64_to_f64 => return .{ .float_val = @floatFromInt(a.asI64()) },
+            .f64_to_i64 => return .{ .int_val = @intFromFloat(a.asF64()) },
+            .f32_to_bits => {
+                const f: f32 = @floatCast(a.asF64());
+                return .{ .int_val = @as(u32, @bitCast(f)) };
+            },
+            .bits_to_f32 => {
+                const bits: u32 = @truncate(@as(u64, @bitCast(a.asI64())));
+                const f: f32 = @bitCast(bits);
+                return .{ .float_val = @floatCast(f) };
+            },
+            .f64_to_bits => return .{ .int_val = @bitCast(@as(u64, @bitCast(a.asF64()))) },
+            .bits_to_f64 => {
+                const bits: u64 = @bitCast(a.asI64());
+                return .{ .float_val = @bitCast(bits) };
+            },
+            .dynlib_open,
+            .dynlib_sym,
+            .dynlib_close,
+            .dynlib_call,
+            .dynlib_call_f64,
+            .alloc_buf,
+            .read_u8,
+            .read_u16,
+            .read_i16,
+            .read_u32,
+            .read_i32,
+            .read_u64,
+            .read_i64,
+            .read_f32,
+            .read_f64,
+            .write_u8,
+            .write_u16,
+            .write_i16,
+            .write_u32,
+            .write_i32,
+            .write_u64,
+            .write_i64,
+            .write_f32,
+            .write_f64,
+            .mem_copy,
+            .mem_zero,
+            .str_ptr,
+            .proc_ptr,
+            .syscall,
+            => {
                 self.ff = true;
                 return .unit;
             },

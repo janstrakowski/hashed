@@ -53,6 +53,8 @@ pub const Opcode = enum(u8) {
     set_ro = 0x44,
     set_rw = 0x45,
     ref = 0x46,
+    load_global = 0x47,
+    store_global = 0x48,
 
     // Calls & Dispatch
     call_panic = 0x50,
@@ -107,6 +109,38 @@ pub const HostCallKind = enum(u32) {
     dynlib_sym = 14,
     dynlib_close = 15,
     dynlib_call = 16,
+    dynlib_call_f64 = 17,
+    alloc_buf = 18,
+    read_u8 = 19,
+    read_u16 = 20,
+    read_i16 = 21,
+    read_u32 = 22,
+    read_i32 = 23,
+    read_u64 = 24,
+    read_i64 = 25,
+    read_f32 = 26,
+    read_f64 = 27,
+    write_u8 = 28,
+    write_u16 = 29,
+    write_i16 = 30,
+    write_u32 = 31,
+    write_i32 = 32,
+    write_u64 = 33,
+    write_i64 = 34,
+    write_f32 = 35,
+    write_f64 = 36,
+    mem_copy = 37,
+    mem_zero = 38,
+    sext32 = 39,
+    f32_to_bits = 40,
+    bits_to_f32 = 41,
+    f64_to_bits = 42,
+    bits_to_f64 = 43,
+    i64_to_f64 = 44,
+    f64_to_i64 = 45,
+    str_ptr = 46,
+    proc_ptr = 47,
+    syscall = 48,
 };
 
 pub const TypeOpKind = enum(u32) {
@@ -158,6 +192,8 @@ pub const BcModule = struct {
     procs: []const BcProc,
     consts: []const ConstEntry,
     entry_proc_id: u32,
+    global_count: u32 = 0,
+    needed_libs: []const []const u8 = &.{},
 };
 
 pub const LowerError = error{
@@ -173,6 +209,7 @@ const Lowerer = struct {
     slot_to_reg: std.AutoHashMapUnmanaged(sema_mod.SlotId, u16) = .empty,
     slot_addr_reg: std.AutoHashMapUnmanaged(sema_mod.SlotId, u16) = .empty,
     slot_names: *const std.AutoHashMapUnmanaged(sema_mod.SlotId, []const u8),
+    global_slots: *const std.AutoHashMapUnmanaged(sema_mod.SlotId, u32),
     next_reg: u16 = 0,
     loop_starts: std.ArrayListUnmanaged(u32) = .empty,
     loop_breaks: std.ArrayListUnmanaged(std.ArrayListUnmanaged(u32)) = .empty,
@@ -373,6 +410,13 @@ const Lowerer = struct {
                 return dst;
             },
             .slot_ref => |sr| {
+                if (sr.is_global) {
+                    if (self.global_slots.get(sr.slot)) |gidx| {
+                        const dst = self.allocReg();
+                        try self.emitOp(.{ .op = .load_global, .dst = dst, .aux = gidx });
+                        return dst;
+                    }
+                }
                 if (self.slot_addr_reg.get(sr.slot)) |addr_r| {
                     const dst = self.allocReg();
                     try self.emitOp(.{ .op = .load, .dst = dst, .a = addr_r });
@@ -391,8 +435,18 @@ const Lowerer = struct {
                     const sr = re.inner.kind.slot_ref;
                     const sz: u32 = @intCast(self.types.sizeOf(re.inner.ty));
                     const addr_r = try self.getSlotAddr(sr.slot, sz, sr.is_const);
-                    // Ensure current register value is stored in the slot before referencing.
-                    if (self.slot_to_reg.get(sr.slot)) |vr| {
+                    // Ensure current slot value is materialized in the addressable slot before referencing.
+                    if (sr.is_global) {
+                        if (self.global_slots.get(sr.slot)) |gidx| {
+                            const gv_r = self.allocReg();
+                            try self.emitOp(.{ .op = .load_global, .dst = gv_r, .aux = gidx });
+                            try self.emitOp(.{ .op = .set_rw, .dst = addr_r });
+                            try self.emitOp(.{ .op = .store, .a = addr_r, .b = gv_r });
+                            if (sr.is_const) {
+                                try self.emitOp(.{ .op = .set_ro, .dst = addr_r });
+                            }
+                        }
+                    } else if (self.slot_to_reg.get(sr.slot)) |vr| {
                         try self.emitOp(.{ .op = .set_rw, .dst = addr_r });
                         try self.emitOp(.{ .op = .store, .a = addr_r, .b = vr });
                         if (sr.is_const) {
@@ -471,6 +525,17 @@ const Lowerer = struct {
                 return dst;
             },
             .decl => |d| {
+                if (d.is_global) {
+                    if (self.global_slots.get(d.slot)) |gidx| {
+                        const val_r = if (d.value) |v| try self.lowerExpr(v) else blk: {
+                            const zr = self.allocReg();
+                            try self.emitOp(.{ .op = .load_zero, .dst = zr });
+                            break :blk zr;
+                        };
+                        try self.emitOp(.{ .op = .store_global, .a = val_r, .aux = gidx });
+                        return val_r;
+                    }
+                }
                 const addr_r = try self.getSlotAddr(d.slot, @intCast(self.types.sizeOf(expr.ty)), false);
                 // Temporarily RW during initialization / redeclaration slot reuse.
                 try self.emitOp(.{ .op = .set_rw, .dst = addr_r });
@@ -499,10 +564,14 @@ const Lowerer = struct {
                 switch (a.target) {
                     .drop => {},
                     .slot => |sid| {
-                        const addr_r = try self.getSlotAddr(sid, 8, false);
-                        try self.emitOp(.{ .op = .store, .a = addr_r, .b = val_r });
-                        const sr = try self.getSlotReg(sid);
-                        try self.emitOp(.{ .op = .mov, .dst = sr, .a = val_r });
+                        if (self.global_slots.get(sid)) |gidx| {
+                            try self.emitOp(.{ .op = .store_global, .a = val_r, .aux = gidx });
+                        } else {
+                            const addr_r = try self.getSlotAddr(sid, 8, false);
+                            try self.emitOp(.{ .op = .store, .a = addr_r, .b = val_r });
+                            const sr = try self.getSlotReg(sid);
+                            try self.emitOp(.{ .op = .mov, .dst = sr, .a = val_r });
+                        }
                     },
                     .call_ref => |cr| {
                         // Indirect write through reference/wrapper (triggers const trap if RO!).
@@ -771,14 +840,18 @@ const Lowerer = struct {
                     if (sid == std.math.maxInt(sema_mod.SlotId)) continue;
                     const elem_r = self.allocReg();
                     try self.emitOp(.{ .op = .load, .dst = elem_r, .a = val_r, .aux = @intCast(i) });
-                    const addr_r = try self.getSlotAddr(sid, 8, false);
-                    try self.emitOp(.{ .op = .set_rw, .dst = addr_r });
-                    try self.emitOp(.{ .op = .store, .a = addr_r, .b = elem_r });
-                    if (md.is_consts[i]) {
-                        try self.emitOp(.{ .op = .set_ro, .dst = addr_r });
+                    if (self.global_slots.get(sid)) |gidx| {
+                        try self.emitOp(.{ .op = .store_global, .a = elem_r, .aux = gidx });
+                    } else {
+                        const addr_r = try self.getSlotAddr(sid, 8, false);
+                        try self.emitOp(.{ .op = .set_rw, .dst = addr_r });
+                        try self.emitOp(.{ .op = .store, .a = addr_r, .b = elem_r });
+                        if (md.is_consts[i]) {
+                            try self.emitOp(.{ .op = .set_ro, .dst = addr_r });
+                        }
+                        const sr = try self.getSlotReg(sid);
+                        try self.emitOp(.{ .op = .mov, .dst = sr, .a = elem_r });
                     }
-                    const sr = try self.getSlotReg(sid);
-                    try self.emitOp(.{ .op = .mov, .dst = sr, .a = elem_r });
                 }
                 return val_r;
             },
@@ -790,10 +863,14 @@ const Lowerer = struct {
                         .slot => |sid| {
                             const elem_r = self.allocReg();
                             try self.emitOp(.{ .op = .load, .dst = elem_r, .a = val_r, .aux = @intCast(i) });
-                            const addr_r = try self.getSlotAddr(sid, 8, false);
-                            try self.emitOp(.{ .op = .store, .a = addr_r, .b = elem_r });
-                            const sr = try self.getSlotReg(sid);
-                            try self.emitOp(.{ .op = .mov, .dst = sr, .a = elem_r });
+                            if (self.global_slots.get(sid)) |gidx| {
+                                try self.emitOp(.{ .op = .store_global, .a = elem_r, .aux = gidx });
+                            } else {
+                                const addr_r = try self.getSlotAddr(sid, 8, false);
+                                try self.emitOp(.{ .op = .store, .a = addr_r, .b = elem_r });
+                                const sr = try self.getSlotReg(sid);
+                                try self.emitOp(.{ .op = .mov, .dst = sr, .a = elem_r });
+                            }
                         },
                         .field => |fg| {
                             const elem_r = self.allocReg();
@@ -818,7 +895,194 @@ const Lowerer = struct {
                 _ = try self.emit(.{ .op = .assoc_load, .dst = dst, .aux = ac.owner, .imm = name_ci });
                 return dst;
             },
+            .builtin_call => |bc_call| {
+                return try self.lowerBuiltinCall(bc_call.name, bc_call.args);
+            },
         }
+    }
+
+    fn lowerBuiltinCall(self: *Lowerer, name: []const u8, args: []const *sema_mod.TypedExpr) LowerError!u16 {
+        // Special handling for to_int / to_float convenience aliases.
+        if (std.mem.eql(u8, name, "to_int")) {
+            if (args.len == 0) {
+                const zr = self.allocReg();
+                try self.emitOp(.{ .op = .load_zero, .dst = zr });
+                return zr;
+            }
+            const ar = try self.lowerExpr(args[0]);
+            if (self.types.isFloat(args[0].ty)) {
+                const dst = self.allocReg();
+                try self.emitOp(.{ .op = .host_call, .dst = dst, .a = ar, .aux = @intFromEnum(HostCallKind.f64_to_i64) });
+                return dst;
+            }
+            return ar;
+        }
+        if (std.mem.eql(u8, name, "to_float")) {
+            if (args.len == 0) {
+                const zr = self.allocReg();
+                try self.emitOp(.{ .op = .load_zero, .dst = zr });
+                return zr;
+            }
+            const ar = try self.lowerExpr(args[0]);
+            if (!self.types.isFloat(args[0].ty)) {
+                const dst = self.allocReg();
+                try self.emitOp(.{ .op = .host_call, .dst = dst, .a = ar, .aux = @intFromEnum(HostCallKind.i64_to_f64) });
+                return dst;
+            }
+            return ar;
+        }
+
+        const kind: HostCallKind = if (std.mem.eql(u8, name, "print"))
+            .print
+        else if (std.mem.eql(u8, name, "println"))
+            .println
+        else if (std.mem.eql(u8, name, "eprint"))
+            .eprint
+        else if (std.mem.eql(u8, name, "eprintln"))
+            .eprintln
+        else if (std.mem.eql(u8, name, "fs_exists"))
+            .fs_exists
+        else if (std.mem.eql(u8, name, "fs_read_all"))
+            .fs_read_all
+        else if (std.mem.eql(u8, name, "fs_write_all"))
+            .fs_write_all
+        else if (std.mem.eql(u8, name, "monotonic_ns"))
+            .monotonic_ns
+        else if (std.mem.eql(u8, name, "realtime_ns"))
+            .realtime_ns
+        else if (std.mem.eql(u8, name, "str_concat"))
+            .str_concat
+        else if (std.mem.eql(u8, name, "str_len") or std.mem.eql(u8, name, "len"))
+            .str_len
+        else if (std.mem.eql(u8, name, "str_ptr"))
+            .str_ptr
+        else if (std.mem.eql(u8, name, "rand_u64"))
+            .rand_u64
+        else if (std.mem.eql(u8, name, "dynlib_open"))
+            .dynlib_open
+        else if (std.mem.eql(u8, name, "dynlib_sym"))
+            .dynlib_sym
+        else if (std.mem.eql(u8, name, "dynlib_close"))
+            .dynlib_close
+        else if (std.mem.eql(u8, name, "dynlib_call"))
+            .dynlib_call
+        else if (std.mem.eql(u8, name, "dynlib_call_f64"))
+            .dynlib_call_f64
+        else if (std.mem.eql(u8, name, "alloc_buf"))
+            .alloc_buf
+        else if (std.mem.eql(u8, name, "read_u8"))
+            .read_u8
+        else if (std.mem.eql(u8, name, "read_u16"))
+            .read_u16
+        else if (std.mem.eql(u8, name, "read_i16"))
+            .read_i16
+        else if (std.mem.eql(u8, name, "read_u32"))
+            .read_u32
+        else if (std.mem.eql(u8, name, "read_i32"))
+            .read_i32
+        else if (std.mem.eql(u8, name, "read_u64"))
+            .read_u64
+        else if (std.mem.eql(u8, name, "read_i64"))
+            .read_i64
+        else if (std.mem.eql(u8, name, "read_f32"))
+            .read_f32
+        else if (std.mem.eql(u8, name, "read_f64"))
+            .read_f64
+        else if (std.mem.eql(u8, name, "write_u8"))
+            .write_u8
+        else if (std.mem.eql(u8, name, "write_u16"))
+            .write_u16
+        else if (std.mem.eql(u8, name, "write_i16"))
+            .write_i16
+        else if (std.mem.eql(u8, name, "write_u32"))
+            .write_u32
+        else if (std.mem.eql(u8, name, "write_i32"))
+            .write_i32
+        else if (std.mem.eql(u8, name, "write_u64"))
+            .write_u64
+        else if (std.mem.eql(u8, name, "write_i64"))
+            .write_i64
+        else if (std.mem.eql(u8, name, "write_f32"))
+            .write_f32
+        else if (std.mem.eql(u8, name, "write_f64"))
+            .write_f64
+        else if (std.mem.eql(u8, name, "memcpy_raw") or std.mem.eql(u8, name, "mem_copy"))
+            .mem_copy
+        else if (std.mem.eql(u8, name, "mem_zero"))
+            .mem_zero
+        else if (std.mem.eql(u8, name, "sext32"))
+            .sext32
+        else if (std.mem.eql(u8, name, "f32_to_bits"))
+            .f32_to_bits
+        else if (std.mem.eql(u8, name, "bits_to_f32"))
+            .bits_to_f32
+        else if (std.mem.eql(u8, name, "f64_to_bits"))
+            .f64_to_bits
+        else if (std.mem.eql(u8, name, "bits_to_f64"))
+            .bits_to_f64
+        else if (std.mem.eql(u8, name, "i64_to_f64"))
+            .i64_to_f64
+        else if (std.mem.eql(u8, name, "f64_to_i64"))
+            .f64_to_i64
+        else if (std.mem.eql(u8, name, "proc_ptr"))
+            .proc_ptr
+        else if (std.mem.eql(u8, name, "syscall"))
+            .syscall
+        else
+            return error.UnsupportedExpr;
+
+        const dst = self.allocReg();
+        switch (kind) {
+            .dynlib_call, .dynlib_call_f64, .syscall, .mem_copy => {
+                const a0: u16 = if (args.len >= 1) try self.lowerExpr(args[0]) else 0;
+                const rest_count: usize = if (args.len > 1) args.len - 1 else 0;
+                var first_rest: u16 = self.next_reg;
+                // Evaluate all rest args first, then copy into contiguous registers so
+                // sub-expressions cannot interleave between rest arg registers!
+                const tmp_regs = try self.allocator.alloc(u16, rest_count);
+                defer self.allocator.free(tmp_regs);
+                for (0..rest_count) |i| {
+                    var ar = try self.lowerExpr(args[1 + i]);
+                    if (kind == .dynlib_call_f64 and !self.types.isFloat(args[1 + i].ty)) {
+                        const fr = self.allocReg();
+                        try self.emitOp(.{ .op = .host_call, .dst = fr, .a = ar, .aux = @intFromEnum(HostCallKind.i64_to_f64) });
+                        ar = fr;
+                    }
+                    tmp_regs[i] = ar;
+                }
+                for (0..rest_count) |i| {
+                    const tgt = self.allocReg();
+                    if (i == 0) first_rest = tgt;
+                    try self.emitOp(.{ .op = .mov, .dst = tgt, .a = tmp_regs[i] });
+                }
+                try self.emitOp(.{
+                    .op = .host_call,
+                    .dst = dst,
+                    .a = a0,
+                    .b = first_rest,
+                    .aux = @intFromEnum(kind),
+                    .imm = @intCast(rest_count),
+                });
+            },
+            else => {
+                const a0: u16 = if (args.len >= 1) try self.lowerExpr(args[0]) else 0;
+                const a1: u16 = if (args.len >= 2) try self.lowerExpr(args[1]) else 0;
+                var flags: u8 = 0;
+                if ((kind == .write_f32 or kind == .write_f64) and args.len >= 2 and self.types.isFloat(args[1].ty)) {
+                    flags |= FlagFloat;
+                }
+                try self.emitOp(.{
+                    .op = .host_call,
+                    .flags = flags,
+                    .dst = dst,
+                    .a = a0,
+                    .b = a1,
+                    .aux = @intFromEnum(kind),
+                    .imm = @intCast(args.len),
+                });
+            },
+        }
+        return dst;
     }
 };
 
@@ -831,8 +1095,16 @@ pub fn lowerToBytecode(
     var procs: std.ArrayListUnmanaged(BcProc) = .empty;
     var slot_names: std.AutoHashMapUnmanaged(sema_mod.SlotId, []const u8) = .empty;
     defer slot_names.deinit(allocator);
-    for (typed_mod.globals.items) |g| {
+    var global_slots: std.AutoHashMapUnmanaged(sema_mod.SlotId, u32) = .empty;
+    defer global_slots.deinit(allocator);
+    for (typed_mod.globals.items, 0..) |g, gi| {
         try slot_names.put(allocator, g.id, g.name);
+        try global_slots.put(allocator, g.id, @intCast(gi));
+    }
+
+    var needed_libs: std.ArrayListUnmanaged([]const u8) = .empty;
+    for (typed_mod.links.items) |l| {
+        try needed_libs.append(allocator, l.spec);
     }
 
     for (typed_mod.procs.items) |tp| {
@@ -856,7 +1128,7 @@ pub fn lowerToBytecode(
                 continue;
             }
         }
-        var l: Lowerer = .{ .allocator = allocator, .types = types, .consts = consts, .slot_names = &slot_names };
+        var l: Lowerer = .{ .allocator = allocator, .types = types, .consts = consts, .slot_names = &slot_names, .global_slots = &global_slots };
         for (tp.params, 0..) |p, i| {
             const pr: u16 = @intCast(i);
             l.next_reg = pr + 1;
@@ -876,7 +1148,7 @@ pub fn lowerToBytecode(
     }
 
     // Lower top-level expressions into entry procedure.
-    var entry_l: Lowerer = .{ .allocator = allocator, .types = types, .consts = consts, .slot_names = &slot_names };
+    var entry_l: Lowerer = .{ .allocator = allocator, .types = types, .consts = consts, .slot_names = &slot_names, .global_slots = &global_slots };
     var last_r: u16 = entry_l.allocReg();
     _ = try entry_l.emit(.{ .op = .load_zero, .dst = last_r });
     for (typed_mod.top_exprs.items) |te| {
@@ -898,6 +1170,8 @@ pub fn lowerToBytecode(
         .procs = try procs.toOwnedSlice(allocator),
         .consts = try consts.toOwnedSlice(allocator),
         .entry_proc_id = entry_id,
+        .global_count = @intCast(typed_mod.globals.items.len),
+        .needed_libs = try needed_libs.toOwnedSlice(allocator),
     };
 }
 
