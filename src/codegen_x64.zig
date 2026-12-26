@@ -2169,6 +2169,45 @@ fn compileBytecodeProcs(
                     if (inst.aux > 64) {
                         const limbs: u32 = (inst.aux + 63) / 64;
                         try emitWideCmpLimbs(emitter, a_off, b_off, dst_off, limbs, inst.op, (inst.flags & bc.FlagSigned) != 0);
+                    } else if ((inst.flags & bc.FlagFloat) != 0) {
+                        // SSE2 scalar double comparison (handles IEEE-754 signed zeros and NaN).
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x6E, 0xC0 }); // movq xmm0, rax
+                        try emitter.emitLoadSlot(b_off);
+                        try emitter.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x6E, 0xC8 }); // movq xmm1, rax
+                        switch (inst.op) {
+                            .cmp_gt => {
+                                try emitter.emitBytes(&.{ 0x66, 0x0F, 0x2E, 0xC1 }); // ucomisd xmm0, xmm1
+                                try emitter.emitBytes(&.{ 0x0F, 0x97, 0xC0 }); // seta al (CF=0 && ZF=0)
+                            },
+                            .cmp_ge => {
+                                try emitter.emitBytes(&.{ 0x66, 0x0F, 0x2E, 0xC1 }); // ucomisd xmm0, xmm1
+                                try emitter.emitBytes(&.{ 0x0F, 0x93, 0xC0 }); // setae al (CF=0)
+                            },
+                            .cmp_lt => {
+                                try emitter.emitBytes(&.{ 0x66, 0x0F, 0x2E, 0xC8 }); // ucomisd xmm1, xmm0
+                                try emitter.emitBytes(&.{ 0x0F, 0x97, 0xC0 }); // seta al (b > a => a < b)
+                            },
+                            .cmp_le => {
+                                try emitter.emitBytes(&.{ 0x66, 0x0F, 0x2E, 0xC8 }); // ucomisd xmm1, xmm0
+                                try emitter.emitBytes(&.{ 0x0F, 0x93, 0xC0 }); // setae al (b >= a => a <= b)
+                            },
+                            .cmp_eq => {
+                                try emitter.emitBytes(&.{ 0x66, 0x0F, 0x2E, 0xC1 }); // ucomisd xmm0, xmm1
+                                try emitter.emitBytes(&.{ 0x0F, 0x94, 0xC0 }); // sete al (ZF=1)
+                                try emitter.emitBytes(&.{ 0x0F, 0x9B, 0xC1 }); // setnp cl (PF=0)
+                                try emitter.emitBytes(&.{ 0x20, 0xC8 }); // and al, cl
+                            },
+                            .cmp_ne => {
+                                try emitter.emitBytes(&.{ 0x66, 0x0F, 0x2E, 0xC1 }); // ucomisd xmm0, xmm1
+                                try emitter.emitBytes(&.{ 0x0F, 0x95, 0xC0 }); // setne al (ZF=0)
+                                try emitter.emitBytes(&.{ 0x0F, 0x9A, 0xC1 }); // setp cl (PF=1)
+                                try emitter.emitBytes(&.{ 0x08, 0xC8 }); // or al, cl
+                            },
+                            else => unreachable,
+                        }
+                        try emitter.emitBytes(&.{ 0x48, 0x0F, 0xB6, 0xC0 }); // movzx rax, al
+                        try emitter.emitStoreSlot(dst_off);
                     } else {
                         try emitter.emitLoadSlot(a_off);
                         try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D }); // mov rcx, [rbp + b_off]
