@@ -69,6 +69,40 @@ const CliMode = enum {
     sharedlib,
 };
 
+fn compileModuleToNativeElf64(
+    io: ?std.Io,
+    alloc: std.mem.Allocator,
+    mod: *const module.Module,
+    stdout: *std.Io.Writer,
+    stderr: *std.Io.Writer,
+    policy: sandbox.CapabilityPolicy,
+    link_opts: codegen_x64.NativeLinkOptions,
+) ![]u8 {
+    var ts = try types_mod.TypeStore.init(alloc);
+    defer ts.deinit();
+    var vm = vm_mod.Vm.init(alloc, &ts, policy);
+    defer vm.deinit();
+    vm.io = io;
+    vm.stdout = stdout;
+    vm.stderr = stderr;
+    try mod.runBuildsVm(alloc, &ts, &vm);
+    if (io) |live_io| {
+        const mut_mod: *module.Module = @constCast(mod);
+        try mut_mod.applyRegisteredModules(live_io, alloc, &vm);
+    }
+
+    var sema = try sema_mod.Sema.init(alloc, &ts);
+    const typed = try sema.analyzeModuleTree(mod);
+    const bc_mod = try bytecode.lowerToBytecode(alloc, &ts, typed);
+    const is_nostdlib = link_opts.nostdlib or (if (mod.program) |p| p.nostdlib else false);
+    return try codegen_x64.compileBytecodeToElf64WithOptions(alloc, bc_mod, .{
+        .is_static = link_opts.is_static,
+        .nostdlib = is_nostdlib,
+        .runpath = link_opts.runpath,
+        .needed_libs = link_opts.needed_libs,
+    });
+}
+
 fn compileModuleToBytecodeElf(io: ?std.Io, alloc: std.mem.Allocator, mod: *const module.Module) ![]u8 {
     const prog = mod.program orelse return error.NoSourceFile;
     var ts = try types_mod.TypeStore.init(alloc);
@@ -142,7 +176,7 @@ pub fn main(init: std.process.Init) !void {
             return err;
         };
         std.Io.Dir.cwd().createDirPath(init.io, proj.bin_dir) catch {};
-        const elf = try codegen_x64.compileModuleToElf64WithOptions(alloc, proj.mod, stdout, stderr, init.io, proj.policy, .{
+        const elf = try compileModuleToNativeElf64(init.io, alloc, proj.mod, stdout, stderr, proj.policy, .{
             .is_static = proj_static,
             .runpath = "$ORIGIN/../lib",
         });
@@ -358,7 +392,7 @@ pub fn main(init: std.process.Init) !void {
                 },
                 .compile, .build => {
                     const out_path = out_path_opt orelse mod.name;
-                    const elf = try codegen_x64.compileModuleToElf64WithOptions(alloc, mod, stdout, stderr, init.io, active_policy, .{
+                    const elf = try compileModuleToNativeElf64(init.io, alloc, mod, stdout, stderr, active_policy, .{
                         .is_static = is_static,
                         .runpath = "$ORIGIN/../lib",
                     });

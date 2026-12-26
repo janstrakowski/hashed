@@ -141,6 +141,8 @@ pub const HostCallKind = enum(u32) {
     str_ptr = 46,
     proc_ptr = 47,
     syscall = 48,
+    read_stdin = 49,
+    write_hex = 50,
 };
 
 pub const TypeOpKind = enum(u32) {
@@ -1028,6 +1030,10 @@ const Lowerer = struct {
             .proc_ptr
         else if (std.mem.eql(u8, name, "syscall"))
             .syscall
+        else if (std.mem.eql(u8, name, "read_stdin"))
+            .read_stdin
+        else if (std.mem.eql(u8, name, "write_hex"))
+            .write_hex
         else
             return error.UnsupportedExpr;
 

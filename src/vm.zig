@@ -1411,6 +1411,8 @@ pub const Vm = struct {
             .str_ptr,
             .proc_ptr,
             .syscall,
+            .read_stdin,
+            .write_hex,
             => {
                 self.ff = true;
                 return .unit;

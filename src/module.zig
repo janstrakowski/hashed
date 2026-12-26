@@ -22,6 +22,7 @@ pub const Module = struct {
     is_dir: bool,
     is_c: bool = false,
     is_so: bool = false,
+    is_spirv: bool = false,
     nostdlib: bool = false,
     source: ?[]const u8 = null,
     program: ?ast.Program = null,
@@ -252,6 +253,11 @@ pub const Module = struct {
                     if (vm.io) |live_io| {
                         const src_path = try std.fs.path.join(allocator, &.{ base_dir, src_name });
                         const out_path = try std.fs.path.join(allocator, &.{ base_dir, out_name });
+                        for (self.children) |child| {
+                            if (std.mem.eql(u8, child.module.path, src_path)) {
+                                child.module.is_spirv = true;
+                            }
+                        }
                         const stage = codegen_spirv.Stage.parse(stage_name) orelse .compute;
                         const shader_mod = try Module.load(live_io, allocator, src_path);
                         const spv = try codegen_spirv.compileToSpirv(allocator, shader_mod, stage, entry_name);

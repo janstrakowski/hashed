@@ -300,7 +300,7 @@ pub const Sema = struct {
 
     fn flattenModuleRecursive(self: *Sema, mod: anytype) SemaError!void {
         for (mod.children) |child| {
-            if (child.module.is_c or child.module.is_so) continue;
+            if (child.module.is_c or child.module.is_so or child.module.is_spirv) continue;
             try self.flattenModuleRecursive(child.module);
         }
         if (mod.program) |prog| {
@@ -1090,7 +1090,8 @@ pub const Sema = struct {
             std.mem.eql(u8, name, "print") or
             std.mem.eql(u8, name, "println") or
             std.mem.eql(u8, name, "eprint") or
-            std.mem.eql(u8, name, "eprintln"))
+            std.mem.eql(u8, name, "eprintln") or
+            std.mem.eql(u8, name, "write_hex"))
             return self.types.t_unit;
         if (std.mem.eql(u8, name, "sext32") or
             std.mem.eql(u8, name, "read_i16") or
@@ -1217,6 +1218,8 @@ pub fn isBuiltinName(name: []const u8) bool {
         "fs_exists",
         "fs_read_all",
         "fs_write_all",
+        "read_stdin",
+        "write_hex",
     };
     for (builtins) |b| {
         if (std.mem.eql(u8, name, b)) return true;
