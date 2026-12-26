@@ -1,775 +1,777 @@
 // Complete Linux amd64 (x86_64) syscall constants and direct wrappers.
 // Generated from /usr/include/asm/unistd_64.h.
 
+// `syscall(num, a1=0, a2=0, a3=0, a4=0, a5=0, a6=0) -> i64` is a built-in compiler intrinsic.
+
 const SYS_read = 0;
-proc sys_read(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_read, a1, a2, a3, a4, a5, a6); }
+proc sys_read(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_read, a1, a2, a3, a4, a5, a6); }
 const SYS_write = 1;
-proc sys_write(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_write, a1, a2, a3, a4, a5, a6); }
+proc sys_write(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_write, a1, a2, a3, a4, a5, a6); }
 const SYS_open = 2;
-proc sys_open(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_open, a1, a2, a3, a4, a5, a6); }
+proc sys_open(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_open, a1, a2, a3, a4, a5, a6); }
 const SYS_close = 3;
-proc sys_close(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_close, a1, a2, a3, a4, a5, a6); }
+proc sys_close(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_close, a1, a2, a3, a4, a5, a6); }
 const SYS_stat = 4;
-proc sys_stat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_stat, a1, a2, a3, a4, a5, a6); }
+proc sys_stat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_stat, a1, a2, a3, a4, a5, a6); }
 const SYS_fstat = 5;
-proc sys_fstat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fstat, a1, a2, a3, a4, a5, a6); }
+proc sys_fstat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fstat, a1, a2, a3, a4, a5, a6); }
 const SYS_lstat = 6;
-proc sys_lstat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_lstat, a1, a2, a3, a4, a5, a6); }
+proc sys_lstat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_lstat, a1, a2, a3, a4, a5, a6); }
 const SYS_poll = 7;
-proc sys_poll(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_poll, a1, a2, a3, a4, a5, a6); }
+proc sys_poll(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_poll, a1, a2, a3, a4, a5, a6); }
 const SYS_lseek = 8;
-proc sys_lseek(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_lseek, a1, a2, a3, a4, a5, a6); }
+proc sys_lseek(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_lseek, a1, a2, a3, a4, a5, a6); }
 const SYS_mmap = 9;
-proc sys_mmap(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mmap, a1, a2, a3, a4, a5, a6); }
+proc sys_mmap(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mmap, a1, a2, a3, a4, a5, a6); }
 const SYS_mprotect = 10;
-proc sys_mprotect(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mprotect, a1, a2, a3, a4, a5, a6); }
+proc sys_mprotect(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mprotect, a1, a2, a3, a4, a5, a6); }
 const SYS_munmap = 11;
-proc sys_munmap(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_munmap, a1, a2, a3, a4, a5, a6); }
+proc sys_munmap(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_munmap, a1, a2, a3, a4, a5, a6); }
 const SYS_brk = 12;
-proc sys_brk(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_brk, a1, a2, a3, a4, a5, a6); }
+proc sys_brk(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_brk, a1, a2, a3, a4, a5, a6); }
 const SYS_rt_sigaction = 13;
-proc sys_rt_sigaction(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_rt_sigaction, a1, a2, a3, a4, a5, a6); }
+proc sys_rt_sigaction(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_rt_sigaction, a1, a2, a3, a4, a5, a6); }
 const SYS_rt_sigprocmask = 14;
-proc sys_rt_sigprocmask(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_rt_sigprocmask, a1, a2, a3, a4, a5, a6); }
+proc sys_rt_sigprocmask(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_rt_sigprocmask, a1, a2, a3, a4, a5, a6); }
 const SYS_rt_sigreturn = 15;
-proc sys_rt_sigreturn(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_rt_sigreturn, a1, a2, a3, a4, a5, a6); }
+proc sys_rt_sigreturn(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_rt_sigreturn, a1, a2, a3, a4, a5, a6); }
 const SYS_ioctl = 16;
-proc sys_ioctl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_ioctl, a1, a2, a3, a4, a5, a6); }
+proc sys_ioctl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_ioctl, a1, a2, a3, a4, a5, a6); }
 const SYS_pread64 = 17;
-proc sys_pread64(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pread64, a1, a2, a3, a4, a5, a6); }
+proc sys_pread64(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pread64, a1, a2, a3, a4, a5, a6); }
 const SYS_pwrite64 = 18;
-proc sys_pwrite64(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pwrite64, a1, a2, a3, a4, a5, a6); }
+proc sys_pwrite64(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pwrite64, a1, a2, a3, a4, a5, a6); }
 const SYS_readv = 19;
-proc sys_readv(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_readv, a1, a2, a3, a4, a5, a6); }
+proc sys_readv(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_readv, a1, a2, a3, a4, a5, a6); }
 const SYS_writev = 20;
-proc sys_writev(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_writev, a1, a2, a3, a4, a5, a6); }
+proc sys_writev(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_writev, a1, a2, a3, a4, a5, a6); }
 const SYS_access = 21;
-proc sys_access(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_access, a1, a2, a3, a4, a5, a6); }
+proc sys_access(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_access, a1, a2, a3, a4, a5, a6); }
 const SYS_pipe = 22;
-proc sys_pipe(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pipe, a1, a2, a3, a4, a5, a6); }
+proc sys_pipe(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pipe, a1, a2, a3, a4, a5, a6); }
 const SYS_select = 23;
-proc sys_select(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_select, a1, a2, a3, a4, a5, a6); }
+proc sys_select(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_select, a1, a2, a3, a4, a5, a6); }
 const SYS_sched_yield = 24;
-proc sys_sched_yield(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sched_yield, a1, a2, a3, a4, a5, a6); }
+proc sys_sched_yield(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sched_yield, a1, a2, a3, a4, a5, a6); }
 const SYS_mremap = 25;
-proc sys_mremap(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mremap, a1, a2, a3, a4, a5, a6); }
+proc sys_mremap(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mremap, a1, a2, a3, a4, a5, a6); }
 const SYS_msync = 26;
-proc sys_msync(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_msync, a1, a2, a3, a4, a5, a6); }
+proc sys_msync(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_msync, a1, a2, a3, a4, a5, a6); }
 const SYS_mincore = 27;
-proc sys_mincore(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mincore, a1, a2, a3, a4, a5, a6); }
+proc sys_mincore(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mincore, a1, a2, a3, a4, a5, a6); }
 const SYS_madvise = 28;
-proc sys_madvise(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_madvise, a1, a2, a3, a4, a5, a6); }
+proc sys_madvise(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_madvise, a1, a2, a3, a4, a5, a6); }
 const SYS_shmget = 29;
-proc sys_shmget(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_shmget, a1, a2, a3, a4, a5, a6); }
+proc sys_shmget(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_shmget, a1, a2, a3, a4, a5, a6); }
 const SYS_shmat = 30;
-proc sys_shmat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_shmat, a1, a2, a3, a4, a5, a6); }
+proc sys_shmat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_shmat, a1, a2, a3, a4, a5, a6); }
 const SYS_shmctl = 31;
-proc sys_shmctl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_shmctl, a1, a2, a3, a4, a5, a6); }
+proc sys_shmctl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_shmctl, a1, a2, a3, a4, a5, a6); }
 const SYS_dup = 32;
-proc sys_dup(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_dup, a1, a2, a3, a4, a5, a6); }
+proc sys_dup(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_dup, a1, a2, a3, a4, a5, a6); }
 const SYS_dup2 = 33;
-proc sys_dup2(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_dup2, a1, a2, a3, a4, a5, a6); }
+proc sys_dup2(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_dup2, a1, a2, a3, a4, a5, a6); }
 const SYS_pause = 34;
-proc sys_pause(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pause, a1, a2, a3, a4, a5, a6); }
+proc sys_pause(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pause, a1, a2, a3, a4, a5, a6); }
 const SYS_nanosleep = 35;
-proc sys_nanosleep(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_nanosleep, a1, a2, a3, a4, a5, a6); }
+proc sys_nanosleep(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_nanosleep, a1, a2, a3, a4, a5, a6); }
 const SYS_getitimer = 36;
-proc sys_getitimer(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getitimer, a1, a2, a3, a4, a5, a6); }
+proc sys_getitimer(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getitimer, a1, a2, a3, a4, a5, a6); }
 const SYS_alarm = 37;
-proc sys_alarm(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_alarm, a1, a2, a3, a4, a5, a6); }
+proc sys_alarm(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_alarm, a1, a2, a3, a4, a5, a6); }
 const SYS_setitimer = 38;
-proc sys_setitimer(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setitimer, a1, a2, a3, a4, a5, a6); }
+proc sys_setitimer(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setitimer, a1, a2, a3, a4, a5, a6); }
 const SYS_getpid = 39;
-proc sys_getpid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getpid, a1, a2, a3, a4, a5, a6); }
+proc sys_getpid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getpid, a1, a2, a3, a4, a5, a6); }
 const SYS_sendfile = 40;
-proc sys_sendfile(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sendfile, a1, a2, a3, a4, a5, a6); }
+proc sys_sendfile(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sendfile, a1, a2, a3, a4, a5, a6); }
 const SYS_socket = 41;
-proc sys_socket(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_socket, a1, a2, a3, a4, a5, a6); }
+proc sys_socket(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_socket, a1, a2, a3, a4, a5, a6); }
 const SYS_connect = 42;
-proc sys_connect(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_connect, a1, a2, a3, a4, a5, a6); }
+proc sys_connect(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_connect, a1, a2, a3, a4, a5, a6); }
 const SYS_accept = 43;
-proc sys_accept(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_accept, a1, a2, a3, a4, a5, a6); }
+proc sys_accept(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_accept, a1, a2, a3, a4, a5, a6); }
 const SYS_sendto = 44;
-proc sys_sendto(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sendto, a1, a2, a3, a4, a5, a6); }
+proc sys_sendto(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sendto, a1, a2, a3, a4, a5, a6); }
 const SYS_recvfrom = 45;
-proc sys_recvfrom(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_recvfrom, a1, a2, a3, a4, a5, a6); }
+proc sys_recvfrom(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_recvfrom, a1, a2, a3, a4, a5, a6); }
 const SYS_sendmsg = 46;
-proc sys_sendmsg(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sendmsg, a1, a2, a3, a4, a5, a6); }
+proc sys_sendmsg(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sendmsg, a1, a2, a3, a4, a5, a6); }
 const SYS_recvmsg = 47;
-proc sys_recvmsg(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_recvmsg, a1, a2, a3, a4, a5, a6); }
+proc sys_recvmsg(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_recvmsg, a1, a2, a3, a4, a5, a6); }
 const SYS_shutdown = 48;
-proc sys_shutdown(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_shutdown, a1, a2, a3, a4, a5, a6); }
+proc sys_shutdown(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_shutdown, a1, a2, a3, a4, a5, a6); }
 const SYS_bind = 49;
-proc sys_bind(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_bind, a1, a2, a3, a4, a5, a6); }
+proc sys_bind(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_bind, a1, a2, a3, a4, a5, a6); }
 const SYS_listen = 50;
-proc sys_listen(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_listen, a1, a2, a3, a4, a5, a6); }
+proc sys_listen(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_listen, a1, a2, a3, a4, a5, a6); }
 const SYS_getsockname = 51;
-proc sys_getsockname(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getsockname, a1, a2, a3, a4, a5, a6); }
+proc sys_getsockname(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getsockname, a1, a2, a3, a4, a5, a6); }
 const SYS_getpeername = 52;
-proc sys_getpeername(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getpeername, a1, a2, a3, a4, a5, a6); }
+proc sys_getpeername(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getpeername, a1, a2, a3, a4, a5, a6); }
 const SYS_socketpair = 53;
-proc sys_socketpair(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_socketpair, a1, a2, a3, a4, a5, a6); }
+proc sys_socketpair(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_socketpair, a1, a2, a3, a4, a5, a6); }
 const SYS_setsockopt = 54;
-proc sys_setsockopt(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setsockopt, a1, a2, a3, a4, a5, a6); }
+proc sys_setsockopt(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setsockopt, a1, a2, a3, a4, a5, a6); }
 const SYS_getsockopt = 55;
-proc sys_getsockopt(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getsockopt, a1, a2, a3, a4, a5, a6); }
+proc sys_getsockopt(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getsockopt, a1, a2, a3, a4, a5, a6); }
 const SYS_clone = 56;
-proc sys_clone(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_clone, a1, a2, a3, a4, a5, a6); }
+proc sys_clone(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_clone, a1, a2, a3, a4, a5, a6); }
 const SYS_fork = 57;
-proc sys_fork(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fork, a1, a2, a3, a4, a5, a6); }
+proc sys_fork(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fork, a1, a2, a3, a4, a5, a6); }
 const SYS_vfork = 58;
-proc sys_vfork(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_vfork, a1, a2, a3, a4, a5, a6); }
+proc sys_vfork(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_vfork, a1, a2, a3, a4, a5, a6); }
 const SYS_execve = 59;
-proc sys_execve(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_execve, a1, a2, a3, a4, a5, a6); }
+proc sys_execve(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_execve, a1, a2, a3, a4, a5, a6); }
 const SYS_exit = 60;
-proc sys_exit(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_exit, a1, a2, a3, a4, a5, a6); }
+proc sys_exit(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_exit, a1, a2, a3, a4, a5, a6); }
 const SYS_wait4 = 61;
-proc sys_wait4(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_wait4, a1, a2, a3, a4, a5, a6); }
+proc sys_wait4(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_wait4, a1, a2, a3, a4, a5, a6); }
 const SYS_kill = 62;
-proc sys_kill(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_kill, a1, a2, a3, a4, a5, a6); }
+proc sys_kill(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_kill, a1, a2, a3, a4, a5, a6); }
 const SYS_uname = 63;
-proc sys_uname(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_uname, a1, a2, a3, a4, a5, a6); }
+proc sys_uname(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_uname, a1, a2, a3, a4, a5, a6); }
 const SYS_semget = 64;
-proc sys_semget(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_semget, a1, a2, a3, a4, a5, a6); }
+proc sys_semget(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_semget, a1, a2, a3, a4, a5, a6); }
 const SYS_semop = 65;
-proc sys_semop(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_semop, a1, a2, a3, a4, a5, a6); }
+proc sys_semop(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_semop, a1, a2, a3, a4, a5, a6); }
 const SYS_semctl = 66;
-proc sys_semctl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_semctl, a1, a2, a3, a4, a5, a6); }
+proc sys_semctl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_semctl, a1, a2, a3, a4, a5, a6); }
 const SYS_shmdt = 67;
-proc sys_shmdt(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_shmdt, a1, a2, a3, a4, a5, a6); }
+proc sys_shmdt(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_shmdt, a1, a2, a3, a4, a5, a6); }
 const SYS_msgget = 68;
-proc sys_msgget(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_msgget, a1, a2, a3, a4, a5, a6); }
+proc sys_msgget(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_msgget, a1, a2, a3, a4, a5, a6); }
 const SYS_msgsnd = 69;
-proc sys_msgsnd(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_msgsnd, a1, a2, a3, a4, a5, a6); }
+proc sys_msgsnd(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_msgsnd, a1, a2, a3, a4, a5, a6); }
 const SYS_msgrcv = 70;
-proc sys_msgrcv(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_msgrcv, a1, a2, a3, a4, a5, a6); }
+proc sys_msgrcv(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_msgrcv, a1, a2, a3, a4, a5, a6); }
 const SYS_msgctl = 71;
-proc sys_msgctl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_msgctl, a1, a2, a3, a4, a5, a6); }
+proc sys_msgctl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_msgctl, a1, a2, a3, a4, a5, a6); }
 const SYS_fcntl = 72;
-proc sys_fcntl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fcntl, a1, a2, a3, a4, a5, a6); }
+proc sys_fcntl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fcntl, a1, a2, a3, a4, a5, a6); }
 const SYS_flock = 73;
-proc sys_flock(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_flock, a1, a2, a3, a4, a5, a6); }
+proc sys_flock(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_flock, a1, a2, a3, a4, a5, a6); }
 const SYS_fsync = 74;
-proc sys_fsync(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fsync, a1, a2, a3, a4, a5, a6); }
+proc sys_fsync(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fsync, a1, a2, a3, a4, a5, a6); }
 const SYS_fdatasync = 75;
-proc sys_fdatasync(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fdatasync, a1, a2, a3, a4, a5, a6); }
+proc sys_fdatasync(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fdatasync, a1, a2, a3, a4, a5, a6); }
 const SYS_truncate = 76;
-proc sys_truncate(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_truncate, a1, a2, a3, a4, a5, a6); }
+proc sys_truncate(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_truncate, a1, a2, a3, a4, a5, a6); }
 const SYS_ftruncate = 77;
-proc sys_ftruncate(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_ftruncate, a1, a2, a3, a4, a5, a6); }
+proc sys_ftruncate(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_ftruncate, a1, a2, a3, a4, a5, a6); }
 const SYS_getdents = 78;
-proc sys_getdents(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getdents, a1, a2, a3, a4, a5, a6); }
+proc sys_getdents(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getdents, a1, a2, a3, a4, a5, a6); }
 const SYS_getcwd = 79;
-proc sys_getcwd(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getcwd, a1, a2, a3, a4, a5, a6); }
+proc sys_getcwd(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getcwd, a1, a2, a3, a4, a5, a6); }
 const SYS_chdir = 80;
-proc sys_chdir(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_chdir, a1, a2, a3, a4, a5, a6); }
+proc sys_chdir(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_chdir, a1, a2, a3, a4, a5, a6); }
 const SYS_fchdir = 81;
-proc sys_fchdir(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fchdir, a1, a2, a3, a4, a5, a6); }
+proc sys_fchdir(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fchdir, a1, a2, a3, a4, a5, a6); }
 const SYS_rename = 82;
-proc sys_rename(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_rename, a1, a2, a3, a4, a5, a6); }
+proc sys_rename(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_rename, a1, a2, a3, a4, a5, a6); }
 const SYS_mkdir = 83;
-proc sys_mkdir(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mkdir, a1, a2, a3, a4, a5, a6); }
+proc sys_mkdir(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mkdir, a1, a2, a3, a4, a5, a6); }
 const SYS_rmdir = 84;
-proc sys_rmdir(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_rmdir, a1, a2, a3, a4, a5, a6); }
+proc sys_rmdir(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_rmdir, a1, a2, a3, a4, a5, a6); }
 const SYS_creat = 85;
-proc sys_creat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_creat, a1, a2, a3, a4, a5, a6); }
+proc sys_creat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_creat, a1, a2, a3, a4, a5, a6); }
 const SYS_link = 86;
-proc sys_link(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_link, a1, a2, a3, a4, a5, a6); }
+proc sys_link(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_link, a1, a2, a3, a4, a5, a6); }
 const SYS_unlink = 87;
-proc sys_unlink(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_unlink, a1, a2, a3, a4, a5, a6); }
+proc sys_unlink(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_unlink, a1, a2, a3, a4, a5, a6); }
 const SYS_symlink = 88;
-proc sys_symlink(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_symlink, a1, a2, a3, a4, a5, a6); }
+proc sys_symlink(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_symlink, a1, a2, a3, a4, a5, a6); }
 const SYS_readlink = 89;
-proc sys_readlink(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_readlink, a1, a2, a3, a4, a5, a6); }
+proc sys_readlink(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_readlink, a1, a2, a3, a4, a5, a6); }
 const SYS_chmod = 90;
-proc sys_chmod(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_chmod, a1, a2, a3, a4, a5, a6); }
+proc sys_chmod(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_chmod, a1, a2, a3, a4, a5, a6); }
 const SYS_fchmod = 91;
-proc sys_fchmod(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fchmod, a1, a2, a3, a4, a5, a6); }
+proc sys_fchmod(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fchmod, a1, a2, a3, a4, a5, a6); }
 const SYS_chown = 92;
-proc sys_chown(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_chown, a1, a2, a3, a4, a5, a6); }
+proc sys_chown(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_chown, a1, a2, a3, a4, a5, a6); }
 const SYS_fchown = 93;
-proc sys_fchown(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fchown, a1, a2, a3, a4, a5, a6); }
+proc sys_fchown(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fchown, a1, a2, a3, a4, a5, a6); }
 const SYS_lchown = 94;
-proc sys_lchown(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_lchown, a1, a2, a3, a4, a5, a6); }
+proc sys_lchown(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_lchown, a1, a2, a3, a4, a5, a6); }
 const SYS_umask = 95;
-proc sys_umask(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_umask, a1, a2, a3, a4, a5, a6); }
+proc sys_umask(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_umask, a1, a2, a3, a4, a5, a6); }
 const SYS_gettimeofday = 96;
-proc sys_gettimeofday(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_gettimeofday, a1, a2, a3, a4, a5, a6); }
+proc sys_gettimeofday(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_gettimeofday, a1, a2, a3, a4, a5, a6); }
 const SYS_getrlimit = 97;
-proc sys_getrlimit(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getrlimit, a1, a2, a3, a4, a5, a6); }
+proc sys_getrlimit(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getrlimit, a1, a2, a3, a4, a5, a6); }
 const SYS_getrusage = 98;
-proc sys_getrusage(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getrusage, a1, a2, a3, a4, a5, a6); }
+proc sys_getrusage(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getrusage, a1, a2, a3, a4, a5, a6); }
 const SYS_sysinfo = 99;
-proc sys_sysinfo(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sysinfo, a1, a2, a3, a4, a5, a6); }
+proc sys_sysinfo(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sysinfo, a1, a2, a3, a4, a5, a6); }
 const SYS_times = 100;
-proc sys_times(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_times, a1, a2, a3, a4, a5, a6); }
+proc sys_times(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_times, a1, a2, a3, a4, a5, a6); }
 const SYS_ptrace = 101;
-proc sys_ptrace(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_ptrace, a1, a2, a3, a4, a5, a6); }
+proc sys_ptrace(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_ptrace, a1, a2, a3, a4, a5, a6); }
 const SYS_getuid = 102;
-proc sys_getuid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getuid, a1, a2, a3, a4, a5, a6); }
+proc sys_getuid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getuid, a1, a2, a3, a4, a5, a6); }
 const SYS_syslog = 103;
-proc sys_syslog(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_syslog, a1, a2, a3, a4, a5, a6); }
+proc sys_syslog(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_syslog, a1, a2, a3, a4, a5, a6); }
 const SYS_getgid = 104;
-proc sys_getgid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getgid, a1, a2, a3, a4, a5, a6); }
+proc sys_getgid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getgid, a1, a2, a3, a4, a5, a6); }
 const SYS_setuid = 105;
-proc sys_setuid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setuid, a1, a2, a3, a4, a5, a6); }
+proc sys_setuid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setuid, a1, a2, a3, a4, a5, a6); }
 const SYS_setgid = 106;
-proc sys_setgid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setgid, a1, a2, a3, a4, a5, a6); }
+proc sys_setgid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setgid, a1, a2, a3, a4, a5, a6); }
 const SYS_geteuid = 107;
-proc sys_geteuid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_geteuid, a1, a2, a3, a4, a5, a6); }
+proc sys_geteuid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_geteuid, a1, a2, a3, a4, a5, a6); }
 const SYS_getegid = 108;
-proc sys_getegid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getegid, a1, a2, a3, a4, a5, a6); }
+proc sys_getegid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getegid, a1, a2, a3, a4, a5, a6); }
 const SYS_setpgid = 109;
-proc sys_setpgid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setpgid, a1, a2, a3, a4, a5, a6); }
+proc sys_setpgid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setpgid, a1, a2, a3, a4, a5, a6); }
 const SYS_getppid = 110;
-proc sys_getppid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getppid, a1, a2, a3, a4, a5, a6); }
+proc sys_getppid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getppid, a1, a2, a3, a4, a5, a6); }
 const SYS_getpgrp = 111;
-proc sys_getpgrp(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getpgrp, a1, a2, a3, a4, a5, a6); }
+proc sys_getpgrp(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getpgrp, a1, a2, a3, a4, a5, a6); }
 const SYS_setsid = 112;
-proc sys_setsid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setsid, a1, a2, a3, a4, a5, a6); }
+proc sys_setsid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setsid, a1, a2, a3, a4, a5, a6); }
 const SYS_setreuid = 113;
-proc sys_setreuid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setreuid, a1, a2, a3, a4, a5, a6); }
+proc sys_setreuid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setreuid, a1, a2, a3, a4, a5, a6); }
 const SYS_setregid = 114;
-proc sys_setregid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setregid, a1, a2, a3, a4, a5, a6); }
+proc sys_setregid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setregid, a1, a2, a3, a4, a5, a6); }
 const SYS_getgroups = 115;
-proc sys_getgroups(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getgroups, a1, a2, a3, a4, a5, a6); }
+proc sys_getgroups(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getgroups, a1, a2, a3, a4, a5, a6); }
 const SYS_setgroups = 116;
-proc sys_setgroups(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setgroups, a1, a2, a3, a4, a5, a6); }
+proc sys_setgroups(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setgroups, a1, a2, a3, a4, a5, a6); }
 const SYS_setresuid = 117;
-proc sys_setresuid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setresuid, a1, a2, a3, a4, a5, a6); }
+proc sys_setresuid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setresuid, a1, a2, a3, a4, a5, a6); }
 const SYS_getresuid = 118;
-proc sys_getresuid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getresuid, a1, a2, a3, a4, a5, a6); }
+proc sys_getresuid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getresuid, a1, a2, a3, a4, a5, a6); }
 const SYS_setresgid = 119;
-proc sys_setresgid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setresgid, a1, a2, a3, a4, a5, a6); }
+proc sys_setresgid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setresgid, a1, a2, a3, a4, a5, a6); }
 const SYS_getresgid = 120;
-proc sys_getresgid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getresgid, a1, a2, a3, a4, a5, a6); }
+proc sys_getresgid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getresgid, a1, a2, a3, a4, a5, a6); }
 const SYS_getpgid = 121;
-proc sys_getpgid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getpgid, a1, a2, a3, a4, a5, a6); }
+proc sys_getpgid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getpgid, a1, a2, a3, a4, a5, a6); }
 const SYS_setfsuid = 122;
-proc sys_setfsuid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setfsuid, a1, a2, a3, a4, a5, a6); }
+proc sys_setfsuid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setfsuid, a1, a2, a3, a4, a5, a6); }
 const SYS_setfsgid = 123;
-proc sys_setfsgid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setfsgid, a1, a2, a3, a4, a5, a6); }
+proc sys_setfsgid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setfsgid, a1, a2, a3, a4, a5, a6); }
 const SYS_getsid = 124;
-proc sys_getsid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getsid, a1, a2, a3, a4, a5, a6); }
+proc sys_getsid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getsid, a1, a2, a3, a4, a5, a6); }
 const SYS_capget = 125;
-proc sys_capget(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_capget, a1, a2, a3, a4, a5, a6); }
+proc sys_capget(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_capget, a1, a2, a3, a4, a5, a6); }
 const SYS_capset = 126;
-proc sys_capset(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_capset, a1, a2, a3, a4, a5, a6); }
+proc sys_capset(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_capset, a1, a2, a3, a4, a5, a6); }
 const SYS_rt_sigpending = 127;
-proc sys_rt_sigpending(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_rt_sigpending, a1, a2, a3, a4, a5, a6); }
+proc sys_rt_sigpending(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_rt_sigpending, a1, a2, a3, a4, a5, a6); }
 const SYS_rt_sigtimedwait = 128;
-proc sys_rt_sigtimedwait(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_rt_sigtimedwait, a1, a2, a3, a4, a5, a6); }
+proc sys_rt_sigtimedwait(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_rt_sigtimedwait, a1, a2, a3, a4, a5, a6); }
 const SYS_rt_sigqueueinfo = 129;
-proc sys_rt_sigqueueinfo(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_rt_sigqueueinfo, a1, a2, a3, a4, a5, a6); }
+proc sys_rt_sigqueueinfo(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_rt_sigqueueinfo, a1, a2, a3, a4, a5, a6); }
 const SYS_rt_sigsuspend = 130;
-proc sys_rt_sigsuspend(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_rt_sigsuspend, a1, a2, a3, a4, a5, a6); }
+proc sys_rt_sigsuspend(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_rt_sigsuspend, a1, a2, a3, a4, a5, a6); }
 const SYS_sigaltstack = 131;
-proc sys_sigaltstack(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sigaltstack, a1, a2, a3, a4, a5, a6); }
+proc sys_sigaltstack(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sigaltstack, a1, a2, a3, a4, a5, a6); }
 const SYS_utime = 132;
-proc sys_utime(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_utime, a1, a2, a3, a4, a5, a6); }
+proc sys_utime(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_utime, a1, a2, a3, a4, a5, a6); }
 const SYS_mknod = 133;
-proc sys_mknod(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mknod, a1, a2, a3, a4, a5, a6); }
+proc sys_mknod(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mknod, a1, a2, a3, a4, a5, a6); }
 const SYS_uselib = 134;
-proc sys_uselib(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_uselib, a1, a2, a3, a4, a5, a6); }
+proc sys_uselib(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_uselib, a1, a2, a3, a4, a5, a6); }
 const SYS_personality = 135;
-proc sys_personality(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_personality, a1, a2, a3, a4, a5, a6); }
+proc sys_personality(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_personality, a1, a2, a3, a4, a5, a6); }
 const SYS_ustat = 136;
-proc sys_ustat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_ustat, a1, a2, a3, a4, a5, a6); }
+proc sys_ustat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_ustat, a1, a2, a3, a4, a5, a6); }
 const SYS_statfs = 137;
-proc sys_statfs(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_statfs, a1, a2, a3, a4, a5, a6); }
+proc sys_statfs(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_statfs, a1, a2, a3, a4, a5, a6); }
 const SYS_fstatfs = 138;
-proc sys_fstatfs(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fstatfs, a1, a2, a3, a4, a5, a6); }
+proc sys_fstatfs(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fstatfs, a1, a2, a3, a4, a5, a6); }
 const SYS_sysfs = 139;
-proc sys_sysfs(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sysfs, a1, a2, a3, a4, a5, a6); }
+proc sys_sysfs(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sysfs, a1, a2, a3, a4, a5, a6); }
 const SYS_getpriority = 140;
-proc sys_getpriority(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getpriority, a1, a2, a3, a4, a5, a6); }
+proc sys_getpriority(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getpriority, a1, a2, a3, a4, a5, a6); }
 const SYS_setpriority = 141;
-proc sys_setpriority(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setpriority, a1, a2, a3, a4, a5, a6); }
+proc sys_setpriority(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setpriority, a1, a2, a3, a4, a5, a6); }
 const SYS_sched_setparam = 142;
-proc sys_sched_setparam(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sched_setparam, a1, a2, a3, a4, a5, a6); }
+proc sys_sched_setparam(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sched_setparam, a1, a2, a3, a4, a5, a6); }
 const SYS_sched_getparam = 143;
-proc sys_sched_getparam(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sched_getparam, a1, a2, a3, a4, a5, a6); }
+proc sys_sched_getparam(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sched_getparam, a1, a2, a3, a4, a5, a6); }
 const SYS_sched_setscheduler = 144;
-proc sys_sched_setscheduler(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sched_setscheduler, a1, a2, a3, a4, a5, a6); }
+proc sys_sched_setscheduler(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sched_setscheduler, a1, a2, a3, a4, a5, a6); }
 const SYS_sched_getscheduler = 145;
-proc sys_sched_getscheduler(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sched_getscheduler, a1, a2, a3, a4, a5, a6); }
+proc sys_sched_getscheduler(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sched_getscheduler, a1, a2, a3, a4, a5, a6); }
 const SYS_sched_get_priority_max = 146;
-proc sys_sched_get_priority_max(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sched_get_priority_max, a1, a2, a3, a4, a5, a6); }
+proc sys_sched_get_priority_max(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sched_get_priority_max, a1, a2, a3, a4, a5, a6); }
 const SYS_sched_get_priority_min = 147;
-proc sys_sched_get_priority_min(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sched_get_priority_min, a1, a2, a3, a4, a5, a6); }
+proc sys_sched_get_priority_min(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sched_get_priority_min, a1, a2, a3, a4, a5, a6); }
 const SYS_sched_rr_get_interval = 148;
-proc sys_sched_rr_get_interval(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sched_rr_get_interval, a1, a2, a3, a4, a5, a6); }
+proc sys_sched_rr_get_interval(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sched_rr_get_interval, a1, a2, a3, a4, a5, a6); }
 const SYS_mlock = 149;
-proc sys_mlock(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mlock, a1, a2, a3, a4, a5, a6); }
+proc sys_mlock(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mlock, a1, a2, a3, a4, a5, a6); }
 const SYS_munlock = 150;
-proc sys_munlock(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_munlock, a1, a2, a3, a4, a5, a6); }
+proc sys_munlock(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_munlock, a1, a2, a3, a4, a5, a6); }
 const SYS_mlockall = 151;
-proc sys_mlockall(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mlockall, a1, a2, a3, a4, a5, a6); }
+proc sys_mlockall(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mlockall, a1, a2, a3, a4, a5, a6); }
 const SYS_munlockall = 152;
-proc sys_munlockall(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_munlockall, a1, a2, a3, a4, a5, a6); }
+proc sys_munlockall(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_munlockall, a1, a2, a3, a4, a5, a6); }
 const SYS_vhangup = 153;
-proc sys_vhangup(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_vhangup, a1, a2, a3, a4, a5, a6); }
+proc sys_vhangup(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_vhangup, a1, a2, a3, a4, a5, a6); }
 const SYS_modify_ldt = 154;
-proc sys_modify_ldt(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_modify_ldt, a1, a2, a3, a4, a5, a6); }
+proc sys_modify_ldt(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_modify_ldt, a1, a2, a3, a4, a5, a6); }
 const SYS_pivot_root = 155;
-proc sys_pivot_root(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pivot_root, a1, a2, a3, a4, a5, a6); }
+proc sys_pivot_root(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pivot_root, a1, a2, a3, a4, a5, a6); }
 const SYS__sysctl = 156;
-proc sys__sysctl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS__sysctl, a1, a2, a3, a4, a5, a6); }
+proc sys__sysctl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS__sysctl, a1, a2, a3, a4, a5, a6); }
 const SYS_prctl = 157;
-proc sys_prctl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_prctl, a1, a2, a3, a4, a5, a6); }
+proc sys_prctl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_prctl, a1, a2, a3, a4, a5, a6); }
 const SYS_arch_prctl = 158;
-proc sys_arch_prctl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_arch_prctl, a1, a2, a3, a4, a5, a6); }
+proc sys_arch_prctl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_arch_prctl, a1, a2, a3, a4, a5, a6); }
 const SYS_adjtimex = 159;
-proc sys_adjtimex(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_adjtimex, a1, a2, a3, a4, a5, a6); }
+proc sys_adjtimex(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_adjtimex, a1, a2, a3, a4, a5, a6); }
 const SYS_setrlimit = 160;
-proc sys_setrlimit(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setrlimit, a1, a2, a3, a4, a5, a6); }
+proc sys_setrlimit(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setrlimit, a1, a2, a3, a4, a5, a6); }
 const SYS_chroot = 161;
-proc sys_chroot(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_chroot, a1, a2, a3, a4, a5, a6); }
+proc sys_chroot(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_chroot, a1, a2, a3, a4, a5, a6); }
 const SYS_sync = 162;
-proc sys_sync(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sync, a1, a2, a3, a4, a5, a6); }
+proc sys_sync(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sync, a1, a2, a3, a4, a5, a6); }
 const SYS_acct = 163;
-proc sys_acct(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_acct, a1, a2, a3, a4, a5, a6); }
+proc sys_acct(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_acct, a1, a2, a3, a4, a5, a6); }
 const SYS_settimeofday = 164;
-proc sys_settimeofday(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_settimeofday, a1, a2, a3, a4, a5, a6); }
+proc sys_settimeofday(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_settimeofday, a1, a2, a3, a4, a5, a6); }
 const SYS_mount = 165;
-proc sys_mount(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mount, a1, a2, a3, a4, a5, a6); }
+proc sys_mount(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mount, a1, a2, a3, a4, a5, a6); }
 const SYS_umount2 = 166;
-proc sys_umount2(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_umount2, a1, a2, a3, a4, a5, a6); }
+proc sys_umount2(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_umount2, a1, a2, a3, a4, a5, a6); }
 const SYS_swapon = 167;
-proc sys_swapon(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_swapon, a1, a2, a3, a4, a5, a6); }
+proc sys_swapon(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_swapon, a1, a2, a3, a4, a5, a6); }
 const SYS_swapoff = 168;
-proc sys_swapoff(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_swapoff, a1, a2, a3, a4, a5, a6); }
+proc sys_swapoff(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_swapoff, a1, a2, a3, a4, a5, a6); }
 const SYS_reboot = 169;
-proc sys_reboot(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_reboot, a1, a2, a3, a4, a5, a6); }
+proc sys_reboot(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_reboot, a1, a2, a3, a4, a5, a6); }
 const SYS_sethostname = 170;
-proc sys_sethostname(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sethostname, a1, a2, a3, a4, a5, a6); }
+proc sys_sethostname(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sethostname, a1, a2, a3, a4, a5, a6); }
 const SYS_setdomainname = 171;
-proc sys_setdomainname(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setdomainname, a1, a2, a3, a4, a5, a6); }
+proc sys_setdomainname(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setdomainname, a1, a2, a3, a4, a5, a6); }
 const SYS_iopl = 172;
-proc sys_iopl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_iopl, a1, a2, a3, a4, a5, a6); }
+proc sys_iopl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_iopl, a1, a2, a3, a4, a5, a6); }
 const SYS_ioperm = 173;
-proc sys_ioperm(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_ioperm, a1, a2, a3, a4, a5, a6); }
+proc sys_ioperm(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_ioperm, a1, a2, a3, a4, a5, a6); }
 const SYS_create_module = 174;
-proc sys_create_module(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_create_module, a1, a2, a3, a4, a5, a6); }
+proc sys_create_module(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_create_module, a1, a2, a3, a4, a5, a6); }
 const SYS_init_module = 175;
-proc sys_init_module(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_init_module, a1, a2, a3, a4, a5, a6); }
+proc sys_init_module(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_init_module, a1, a2, a3, a4, a5, a6); }
 const SYS_delete_module = 176;
-proc sys_delete_module(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_delete_module, a1, a2, a3, a4, a5, a6); }
+proc sys_delete_module(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_delete_module, a1, a2, a3, a4, a5, a6); }
 const SYS_get_kernel_syms = 177;
-proc sys_get_kernel_syms(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_get_kernel_syms, a1, a2, a3, a4, a5, a6); }
+proc sys_get_kernel_syms(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_get_kernel_syms, a1, a2, a3, a4, a5, a6); }
 const SYS_query_module = 178;
-proc sys_query_module(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_query_module, a1, a2, a3, a4, a5, a6); }
+proc sys_query_module(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_query_module, a1, a2, a3, a4, a5, a6); }
 const SYS_quotactl = 179;
-proc sys_quotactl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_quotactl, a1, a2, a3, a4, a5, a6); }
+proc sys_quotactl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_quotactl, a1, a2, a3, a4, a5, a6); }
 const SYS_nfsservctl = 180;
-proc sys_nfsservctl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_nfsservctl, a1, a2, a3, a4, a5, a6); }
+proc sys_nfsservctl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_nfsservctl, a1, a2, a3, a4, a5, a6); }
 const SYS_getpmsg = 181;
-proc sys_getpmsg(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getpmsg, a1, a2, a3, a4, a5, a6); }
+proc sys_getpmsg(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getpmsg, a1, a2, a3, a4, a5, a6); }
 const SYS_putpmsg = 182;
-proc sys_putpmsg(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_putpmsg, a1, a2, a3, a4, a5, a6); }
+proc sys_putpmsg(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_putpmsg, a1, a2, a3, a4, a5, a6); }
 const SYS_afs_syscall = 183;
-proc sys_afs_syscall(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_afs_syscall, a1, a2, a3, a4, a5, a6); }
+proc sys_afs_syscall(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_afs_syscall, a1, a2, a3, a4, a5, a6); }
 const SYS_tuxcall = 184;
-proc sys_tuxcall(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_tuxcall, a1, a2, a3, a4, a5, a6); }
+proc sys_tuxcall(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_tuxcall, a1, a2, a3, a4, a5, a6); }
 const SYS_security = 185;
-proc sys_security(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_security, a1, a2, a3, a4, a5, a6); }
+proc sys_security(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_security, a1, a2, a3, a4, a5, a6); }
 const SYS_gettid = 186;
-proc sys_gettid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_gettid, a1, a2, a3, a4, a5, a6); }
+proc sys_gettid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_gettid, a1, a2, a3, a4, a5, a6); }
 const SYS_readahead = 187;
-proc sys_readahead(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_readahead, a1, a2, a3, a4, a5, a6); }
+proc sys_readahead(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_readahead, a1, a2, a3, a4, a5, a6); }
 const SYS_setxattr = 188;
-proc sys_setxattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setxattr, a1, a2, a3, a4, a5, a6); }
+proc sys_setxattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setxattr, a1, a2, a3, a4, a5, a6); }
 const SYS_lsetxattr = 189;
-proc sys_lsetxattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_lsetxattr, a1, a2, a3, a4, a5, a6); }
+proc sys_lsetxattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_lsetxattr, a1, a2, a3, a4, a5, a6); }
 const SYS_fsetxattr = 190;
-proc sys_fsetxattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fsetxattr, a1, a2, a3, a4, a5, a6); }
+proc sys_fsetxattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fsetxattr, a1, a2, a3, a4, a5, a6); }
 const SYS_getxattr = 191;
-proc sys_getxattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getxattr, a1, a2, a3, a4, a5, a6); }
+proc sys_getxattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getxattr, a1, a2, a3, a4, a5, a6); }
 const SYS_lgetxattr = 192;
-proc sys_lgetxattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_lgetxattr, a1, a2, a3, a4, a5, a6); }
+proc sys_lgetxattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_lgetxattr, a1, a2, a3, a4, a5, a6); }
 const SYS_fgetxattr = 193;
-proc sys_fgetxattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fgetxattr, a1, a2, a3, a4, a5, a6); }
+proc sys_fgetxattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fgetxattr, a1, a2, a3, a4, a5, a6); }
 const SYS_listxattr = 194;
-proc sys_listxattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_listxattr, a1, a2, a3, a4, a5, a6); }
+proc sys_listxattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_listxattr, a1, a2, a3, a4, a5, a6); }
 const SYS_llistxattr = 195;
-proc sys_llistxattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_llistxattr, a1, a2, a3, a4, a5, a6); }
+proc sys_llistxattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_llistxattr, a1, a2, a3, a4, a5, a6); }
 const SYS_flistxattr = 196;
-proc sys_flistxattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_flistxattr, a1, a2, a3, a4, a5, a6); }
+proc sys_flistxattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_flistxattr, a1, a2, a3, a4, a5, a6); }
 const SYS_removexattr = 197;
-proc sys_removexattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_removexattr, a1, a2, a3, a4, a5, a6); }
+proc sys_removexattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_removexattr, a1, a2, a3, a4, a5, a6); }
 const SYS_lremovexattr = 198;
-proc sys_lremovexattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_lremovexattr, a1, a2, a3, a4, a5, a6); }
+proc sys_lremovexattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_lremovexattr, a1, a2, a3, a4, a5, a6); }
 const SYS_fremovexattr = 199;
-proc sys_fremovexattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fremovexattr, a1, a2, a3, a4, a5, a6); }
+proc sys_fremovexattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fremovexattr, a1, a2, a3, a4, a5, a6); }
 const SYS_tkill = 200;
-proc sys_tkill(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_tkill, a1, a2, a3, a4, a5, a6); }
+proc sys_tkill(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_tkill, a1, a2, a3, a4, a5, a6); }
 const SYS_time = 201;
-proc sys_time(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_time, a1, a2, a3, a4, a5, a6); }
+proc sys_time(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_time, a1, a2, a3, a4, a5, a6); }
 const SYS_futex = 202;
-proc sys_futex(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_futex, a1, a2, a3, a4, a5, a6); }
+proc sys_futex(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_futex, a1, a2, a3, a4, a5, a6); }
 const SYS_sched_setaffinity = 203;
-proc sys_sched_setaffinity(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sched_setaffinity, a1, a2, a3, a4, a5, a6); }
+proc sys_sched_setaffinity(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sched_setaffinity, a1, a2, a3, a4, a5, a6); }
 const SYS_sched_getaffinity = 204;
-proc sys_sched_getaffinity(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sched_getaffinity, a1, a2, a3, a4, a5, a6); }
+proc sys_sched_getaffinity(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sched_getaffinity, a1, a2, a3, a4, a5, a6); }
 const SYS_set_thread_area = 205;
-proc sys_set_thread_area(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_set_thread_area, a1, a2, a3, a4, a5, a6); }
+proc sys_set_thread_area(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_set_thread_area, a1, a2, a3, a4, a5, a6); }
 const SYS_io_setup = 206;
-proc sys_io_setup(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_io_setup, a1, a2, a3, a4, a5, a6); }
+proc sys_io_setup(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_io_setup, a1, a2, a3, a4, a5, a6); }
 const SYS_io_destroy = 207;
-proc sys_io_destroy(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_io_destroy, a1, a2, a3, a4, a5, a6); }
+proc sys_io_destroy(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_io_destroy, a1, a2, a3, a4, a5, a6); }
 const SYS_io_getevents = 208;
-proc sys_io_getevents(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_io_getevents, a1, a2, a3, a4, a5, a6); }
+proc sys_io_getevents(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_io_getevents, a1, a2, a3, a4, a5, a6); }
 const SYS_io_submit = 209;
-proc sys_io_submit(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_io_submit, a1, a2, a3, a4, a5, a6); }
+proc sys_io_submit(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_io_submit, a1, a2, a3, a4, a5, a6); }
 const SYS_io_cancel = 210;
-proc sys_io_cancel(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_io_cancel, a1, a2, a3, a4, a5, a6); }
+proc sys_io_cancel(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_io_cancel, a1, a2, a3, a4, a5, a6); }
 const SYS_get_thread_area = 211;
-proc sys_get_thread_area(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_get_thread_area, a1, a2, a3, a4, a5, a6); }
+proc sys_get_thread_area(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_get_thread_area, a1, a2, a3, a4, a5, a6); }
 const SYS_lookup_dcookie = 212;
-proc sys_lookup_dcookie(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_lookup_dcookie, a1, a2, a3, a4, a5, a6); }
+proc sys_lookup_dcookie(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_lookup_dcookie, a1, a2, a3, a4, a5, a6); }
 const SYS_epoll_create = 213;
-proc sys_epoll_create(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_epoll_create, a1, a2, a3, a4, a5, a6); }
+proc sys_epoll_create(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_epoll_create, a1, a2, a3, a4, a5, a6); }
 const SYS_epoll_ctl_old = 214;
-proc sys_epoll_ctl_old(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_epoll_ctl_old, a1, a2, a3, a4, a5, a6); }
+proc sys_epoll_ctl_old(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_epoll_ctl_old, a1, a2, a3, a4, a5, a6); }
 const SYS_epoll_wait_old = 215;
-proc sys_epoll_wait_old(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_epoll_wait_old, a1, a2, a3, a4, a5, a6); }
+proc sys_epoll_wait_old(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_epoll_wait_old, a1, a2, a3, a4, a5, a6); }
 const SYS_remap_file_pages = 216;
-proc sys_remap_file_pages(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_remap_file_pages, a1, a2, a3, a4, a5, a6); }
+proc sys_remap_file_pages(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_remap_file_pages, a1, a2, a3, a4, a5, a6); }
 const SYS_getdents64 = 217;
-proc sys_getdents64(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getdents64, a1, a2, a3, a4, a5, a6); }
+proc sys_getdents64(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getdents64, a1, a2, a3, a4, a5, a6); }
 const SYS_set_tid_address = 218;
-proc sys_set_tid_address(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_set_tid_address, a1, a2, a3, a4, a5, a6); }
+proc sys_set_tid_address(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_set_tid_address, a1, a2, a3, a4, a5, a6); }
 const SYS_restart_syscall = 219;
-proc sys_restart_syscall(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_restart_syscall, a1, a2, a3, a4, a5, a6); }
+proc sys_restart_syscall(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_restart_syscall, a1, a2, a3, a4, a5, a6); }
 const SYS_semtimedop = 220;
-proc sys_semtimedop(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_semtimedop, a1, a2, a3, a4, a5, a6); }
+proc sys_semtimedop(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_semtimedop, a1, a2, a3, a4, a5, a6); }
 const SYS_fadvise64 = 221;
-proc sys_fadvise64(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fadvise64, a1, a2, a3, a4, a5, a6); }
+proc sys_fadvise64(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fadvise64, a1, a2, a3, a4, a5, a6); }
 const SYS_timer_create = 222;
-proc sys_timer_create(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_timer_create, a1, a2, a3, a4, a5, a6); }
+proc sys_timer_create(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_timer_create, a1, a2, a3, a4, a5, a6); }
 const SYS_timer_settime = 223;
-proc sys_timer_settime(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_timer_settime, a1, a2, a3, a4, a5, a6); }
+proc sys_timer_settime(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_timer_settime, a1, a2, a3, a4, a5, a6); }
 const SYS_timer_gettime = 224;
-proc sys_timer_gettime(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_timer_gettime, a1, a2, a3, a4, a5, a6); }
+proc sys_timer_gettime(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_timer_gettime, a1, a2, a3, a4, a5, a6); }
 const SYS_timer_getoverrun = 225;
-proc sys_timer_getoverrun(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_timer_getoverrun, a1, a2, a3, a4, a5, a6); }
+proc sys_timer_getoverrun(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_timer_getoverrun, a1, a2, a3, a4, a5, a6); }
 const SYS_timer_delete = 226;
-proc sys_timer_delete(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_timer_delete, a1, a2, a3, a4, a5, a6); }
+proc sys_timer_delete(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_timer_delete, a1, a2, a3, a4, a5, a6); }
 const SYS_clock_settime = 227;
-proc sys_clock_settime(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_clock_settime, a1, a2, a3, a4, a5, a6); }
+proc sys_clock_settime(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_clock_settime, a1, a2, a3, a4, a5, a6); }
 const SYS_clock_gettime = 228;
-proc sys_clock_gettime(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_clock_gettime, a1, a2, a3, a4, a5, a6); }
+proc sys_clock_gettime(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_clock_gettime, a1, a2, a3, a4, a5, a6); }
 const SYS_clock_getres = 229;
-proc sys_clock_getres(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_clock_getres, a1, a2, a3, a4, a5, a6); }
+proc sys_clock_getres(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_clock_getres, a1, a2, a3, a4, a5, a6); }
 const SYS_clock_nanosleep = 230;
-proc sys_clock_nanosleep(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_clock_nanosleep, a1, a2, a3, a4, a5, a6); }
+proc sys_clock_nanosleep(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_clock_nanosleep, a1, a2, a3, a4, a5, a6); }
 const SYS_exit_group = 231;
-proc sys_exit_group(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_exit_group, a1, a2, a3, a4, a5, a6); }
+proc sys_exit_group(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_exit_group, a1, a2, a3, a4, a5, a6); }
 const SYS_epoll_wait = 232;
-proc sys_epoll_wait(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_epoll_wait, a1, a2, a3, a4, a5, a6); }
+proc sys_epoll_wait(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_epoll_wait, a1, a2, a3, a4, a5, a6); }
 const SYS_epoll_ctl = 233;
-proc sys_epoll_ctl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_epoll_ctl, a1, a2, a3, a4, a5, a6); }
+proc sys_epoll_ctl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_epoll_ctl, a1, a2, a3, a4, a5, a6); }
 const SYS_tgkill = 234;
-proc sys_tgkill(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_tgkill, a1, a2, a3, a4, a5, a6); }
+proc sys_tgkill(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_tgkill, a1, a2, a3, a4, a5, a6); }
 const SYS_utimes = 235;
-proc sys_utimes(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_utimes, a1, a2, a3, a4, a5, a6); }
+proc sys_utimes(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_utimes, a1, a2, a3, a4, a5, a6); }
 const SYS_vserver = 236;
-proc sys_vserver(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_vserver, a1, a2, a3, a4, a5, a6); }
+proc sys_vserver(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_vserver, a1, a2, a3, a4, a5, a6); }
 const SYS_mbind = 237;
-proc sys_mbind(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mbind, a1, a2, a3, a4, a5, a6); }
+proc sys_mbind(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mbind, a1, a2, a3, a4, a5, a6); }
 const SYS_set_mempolicy = 238;
-proc sys_set_mempolicy(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_set_mempolicy, a1, a2, a3, a4, a5, a6); }
+proc sys_set_mempolicy(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_set_mempolicy, a1, a2, a3, a4, a5, a6); }
 const SYS_get_mempolicy = 239;
-proc sys_get_mempolicy(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_get_mempolicy, a1, a2, a3, a4, a5, a6); }
+proc sys_get_mempolicy(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_get_mempolicy, a1, a2, a3, a4, a5, a6); }
 const SYS_mq_open = 240;
-proc sys_mq_open(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mq_open, a1, a2, a3, a4, a5, a6); }
+proc sys_mq_open(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mq_open, a1, a2, a3, a4, a5, a6); }
 const SYS_mq_unlink = 241;
-proc sys_mq_unlink(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mq_unlink, a1, a2, a3, a4, a5, a6); }
+proc sys_mq_unlink(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mq_unlink, a1, a2, a3, a4, a5, a6); }
 const SYS_mq_timedsend = 242;
-proc sys_mq_timedsend(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mq_timedsend, a1, a2, a3, a4, a5, a6); }
+proc sys_mq_timedsend(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mq_timedsend, a1, a2, a3, a4, a5, a6); }
 const SYS_mq_timedreceive = 243;
-proc sys_mq_timedreceive(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mq_timedreceive, a1, a2, a3, a4, a5, a6); }
+proc sys_mq_timedreceive(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mq_timedreceive, a1, a2, a3, a4, a5, a6); }
 const SYS_mq_notify = 244;
-proc sys_mq_notify(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mq_notify, a1, a2, a3, a4, a5, a6); }
+proc sys_mq_notify(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mq_notify, a1, a2, a3, a4, a5, a6); }
 const SYS_mq_getsetattr = 245;
-proc sys_mq_getsetattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mq_getsetattr, a1, a2, a3, a4, a5, a6); }
+proc sys_mq_getsetattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mq_getsetattr, a1, a2, a3, a4, a5, a6); }
 const SYS_kexec_load = 246;
-proc sys_kexec_load(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_kexec_load, a1, a2, a3, a4, a5, a6); }
+proc sys_kexec_load(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_kexec_load, a1, a2, a3, a4, a5, a6); }
 const SYS_waitid = 247;
-proc sys_waitid(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_waitid, a1, a2, a3, a4, a5, a6); }
+proc sys_waitid(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_waitid, a1, a2, a3, a4, a5, a6); }
 const SYS_add_key = 248;
-proc sys_add_key(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_add_key, a1, a2, a3, a4, a5, a6); }
+proc sys_add_key(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_add_key, a1, a2, a3, a4, a5, a6); }
 const SYS_request_key = 249;
-proc sys_request_key(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_request_key, a1, a2, a3, a4, a5, a6); }
+proc sys_request_key(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_request_key, a1, a2, a3, a4, a5, a6); }
 const SYS_keyctl = 250;
-proc sys_keyctl(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_keyctl, a1, a2, a3, a4, a5, a6); }
+proc sys_keyctl(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_keyctl, a1, a2, a3, a4, a5, a6); }
 const SYS_ioprio_set = 251;
-proc sys_ioprio_set(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_ioprio_set, a1, a2, a3, a4, a5, a6); }
+proc sys_ioprio_set(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_ioprio_set, a1, a2, a3, a4, a5, a6); }
 const SYS_ioprio_get = 252;
-proc sys_ioprio_get(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_ioprio_get, a1, a2, a3, a4, a5, a6); }
+proc sys_ioprio_get(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_ioprio_get, a1, a2, a3, a4, a5, a6); }
 const SYS_inotify_init = 253;
-proc sys_inotify_init(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_inotify_init, a1, a2, a3, a4, a5, a6); }
+proc sys_inotify_init(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_inotify_init, a1, a2, a3, a4, a5, a6); }
 const SYS_inotify_add_watch = 254;
-proc sys_inotify_add_watch(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_inotify_add_watch, a1, a2, a3, a4, a5, a6); }
+proc sys_inotify_add_watch(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_inotify_add_watch, a1, a2, a3, a4, a5, a6); }
 const SYS_inotify_rm_watch = 255;
-proc sys_inotify_rm_watch(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_inotify_rm_watch, a1, a2, a3, a4, a5, a6); }
+proc sys_inotify_rm_watch(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_inotify_rm_watch, a1, a2, a3, a4, a5, a6); }
 const SYS_migrate_pages = 256;
-proc sys_migrate_pages(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_migrate_pages, a1, a2, a3, a4, a5, a6); }
+proc sys_migrate_pages(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_migrate_pages, a1, a2, a3, a4, a5, a6); }
 const SYS_openat = 257;
-proc sys_openat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_openat, a1, a2, a3, a4, a5, a6); }
+proc sys_openat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_openat, a1, a2, a3, a4, a5, a6); }
 const SYS_mkdirat = 258;
-proc sys_mkdirat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mkdirat, a1, a2, a3, a4, a5, a6); }
+proc sys_mkdirat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mkdirat, a1, a2, a3, a4, a5, a6); }
 const SYS_mknodat = 259;
-proc sys_mknodat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mknodat, a1, a2, a3, a4, a5, a6); }
+proc sys_mknodat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mknodat, a1, a2, a3, a4, a5, a6); }
 const SYS_fchownat = 260;
-proc sys_fchownat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fchownat, a1, a2, a3, a4, a5, a6); }
+proc sys_fchownat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fchownat, a1, a2, a3, a4, a5, a6); }
 const SYS_futimesat = 261;
-proc sys_futimesat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_futimesat, a1, a2, a3, a4, a5, a6); }
+proc sys_futimesat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_futimesat, a1, a2, a3, a4, a5, a6); }
 const SYS_newfstatat = 262;
-proc sys_newfstatat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_newfstatat, a1, a2, a3, a4, a5, a6); }
+proc sys_newfstatat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_newfstatat, a1, a2, a3, a4, a5, a6); }
 const SYS_unlinkat = 263;
-proc sys_unlinkat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_unlinkat, a1, a2, a3, a4, a5, a6); }
+proc sys_unlinkat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_unlinkat, a1, a2, a3, a4, a5, a6); }
 const SYS_renameat = 264;
-proc sys_renameat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_renameat, a1, a2, a3, a4, a5, a6); }
+proc sys_renameat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_renameat, a1, a2, a3, a4, a5, a6); }
 const SYS_linkat = 265;
-proc sys_linkat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_linkat, a1, a2, a3, a4, a5, a6); }
+proc sys_linkat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_linkat, a1, a2, a3, a4, a5, a6); }
 const SYS_symlinkat = 266;
-proc sys_symlinkat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_symlinkat, a1, a2, a3, a4, a5, a6); }
+proc sys_symlinkat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_symlinkat, a1, a2, a3, a4, a5, a6); }
 const SYS_readlinkat = 267;
-proc sys_readlinkat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_readlinkat, a1, a2, a3, a4, a5, a6); }
+proc sys_readlinkat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_readlinkat, a1, a2, a3, a4, a5, a6); }
 const SYS_fchmodat = 268;
-proc sys_fchmodat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fchmodat, a1, a2, a3, a4, a5, a6); }
+proc sys_fchmodat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fchmodat, a1, a2, a3, a4, a5, a6); }
 const SYS_faccessat = 269;
-proc sys_faccessat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_faccessat, a1, a2, a3, a4, a5, a6); }
+proc sys_faccessat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_faccessat, a1, a2, a3, a4, a5, a6); }
 const SYS_pselect6 = 270;
-proc sys_pselect6(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pselect6, a1, a2, a3, a4, a5, a6); }
+proc sys_pselect6(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pselect6, a1, a2, a3, a4, a5, a6); }
 const SYS_ppoll = 271;
-proc sys_ppoll(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_ppoll, a1, a2, a3, a4, a5, a6); }
+proc sys_ppoll(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_ppoll, a1, a2, a3, a4, a5, a6); }
 const SYS_unshare = 272;
-proc sys_unshare(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_unshare, a1, a2, a3, a4, a5, a6); }
+proc sys_unshare(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_unshare, a1, a2, a3, a4, a5, a6); }
 const SYS_set_robust_list = 273;
-proc sys_set_robust_list(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_set_robust_list, a1, a2, a3, a4, a5, a6); }
+proc sys_set_robust_list(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_set_robust_list, a1, a2, a3, a4, a5, a6); }
 const SYS_get_robust_list = 274;
-proc sys_get_robust_list(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_get_robust_list, a1, a2, a3, a4, a5, a6); }
+proc sys_get_robust_list(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_get_robust_list, a1, a2, a3, a4, a5, a6); }
 const SYS_splice = 275;
-proc sys_splice(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_splice, a1, a2, a3, a4, a5, a6); }
+proc sys_splice(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_splice, a1, a2, a3, a4, a5, a6); }
 const SYS_tee = 276;
-proc sys_tee(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_tee, a1, a2, a3, a4, a5, a6); }
+proc sys_tee(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_tee, a1, a2, a3, a4, a5, a6); }
 const SYS_sync_file_range = 277;
-proc sys_sync_file_range(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sync_file_range, a1, a2, a3, a4, a5, a6); }
+proc sys_sync_file_range(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sync_file_range, a1, a2, a3, a4, a5, a6); }
 const SYS_vmsplice = 278;
-proc sys_vmsplice(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_vmsplice, a1, a2, a3, a4, a5, a6); }
+proc sys_vmsplice(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_vmsplice, a1, a2, a3, a4, a5, a6); }
 const SYS_move_pages = 279;
-proc sys_move_pages(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_move_pages, a1, a2, a3, a4, a5, a6); }
+proc sys_move_pages(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_move_pages, a1, a2, a3, a4, a5, a6); }
 const SYS_utimensat = 280;
-proc sys_utimensat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_utimensat, a1, a2, a3, a4, a5, a6); }
+proc sys_utimensat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_utimensat, a1, a2, a3, a4, a5, a6); }
 const SYS_epoll_pwait = 281;
-proc sys_epoll_pwait(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_epoll_pwait, a1, a2, a3, a4, a5, a6); }
+proc sys_epoll_pwait(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_epoll_pwait, a1, a2, a3, a4, a5, a6); }
 const SYS_signalfd = 282;
-proc sys_signalfd(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_signalfd, a1, a2, a3, a4, a5, a6); }
+proc sys_signalfd(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_signalfd, a1, a2, a3, a4, a5, a6); }
 const SYS_timerfd_create = 283;
-proc sys_timerfd_create(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_timerfd_create, a1, a2, a3, a4, a5, a6); }
+proc sys_timerfd_create(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_timerfd_create, a1, a2, a3, a4, a5, a6); }
 const SYS_eventfd = 284;
-proc sys_eventfd(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_eventfd, a1, a2, a3, a4, a5, a6); }
+proc sys_eventfd(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_eventfd, a1, a2, a3, a4, a5, a6); }
 const SYS_fallocate = 285;
-proc sys_fallocate(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fallocate, a1, a2, a3, a4, a5, a6); }
+proc sys_fallocate(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fallocate, a1, a2, a3, a4, a5, a6); }
 const SYS_timerfd_settime = 286;
-proc sys_timerfd_settime(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_timerfd_settime, a1, a2, a3, a4, a5, a6); }
+proc sys_timerfd_settime(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_timerfd_settime, a1, a2, a3, a4, a5, a6); }
 const SYS_timerfd_gettime = 287;
-proc sys_timerfd_gettime(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_timerfd_gettime, a1, a2, a3, a4, a5, a6); }
+proc sys_timerfd_gettime(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_timerfd_gettime, a1, a2, a3, a4, a5, a6); }
 const SYS_accept4 = 288;
-proc sys_accept4(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_accept4, a1, a2, a3, a4, a5, a6); }
+proc sys_accept4(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_accept4, a1, a2, a3, a4, a5, a6); }
 const SYS_signalfd4 = 289;
-proc sys_signalfd4(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_signalfd4, a1, a2, a3, a4, a5, a6); }
+proc sys_signalfd4(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_signalfd4, a1, a2, a3, a4, a5, a6); }
 const SYS_eventfd2 = 290;
-proc sys_eventfd2(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_eventfd2, a1, a2, a3, a4, a5, a6); }
+proc sys_eventfd2(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_eventfd2, a1, a2, a3, a4, a5, a6); }
 const SYS_epoll_create1 = 291;
-proc sys_epoll_create1(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_epoll_create1, a1, a2, a3, a4, a5, a6); }
+proc sys_epoll_create1(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_epoll_create1, a1, a2, a3, a4, a5, a6); }
 const SYS_dup3 = 292;
-proc sys_dup3(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_dup3, a1, a2, a3, a4, a5, a6); }
+proc sys_dup3(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_dup3, a1, a2, a3, a4, a5, a6); }
 const SYS_pipe2 = 293;
-proc sys_pipe2(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pipe2, a1, a2, a3, a4, a5, a6); }
+proc sys_pipe2(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pipe2, a1, a2, a3, a4, a5, a6); }
 const SYS_inotify_init1 = 294;
-proc sys_inotify_init1(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_inotify_init1, a1, a2, a3, a4, a5, a6); }
+proc sys_inotify_init1(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_inotify_init1, a1, a2, a3, a4, a5, a6); }
 const SYS_preadv = 295;
-proc sys_preadv(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_preadv, a1, a2, a3, a4, a5, a6); }
+proc sys_preadv(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_preadv, a1, a2, a3, a4, a5, a6); }
 const SYS_pwritev = 296;
-proc sys_pwritev(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pwritev, a1, a2, a3, a4, a5, a6); }
+proc sys_pwritev(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pwritev, a1, a2, a3, a4, a5, a6); }
 const SYS_rt_tgsigqueueinfo = 297;
-proc sys_rt_tgsigqueueinfo(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_rt_tgsigqueueinfo, a1, a2, a3, a4, a5, a6); }
+proc sys_rt_tgsigqueueinfo(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_rt_tgsigqueueinfo, a1, a2, a3, a4, a5, a6); }
 const SYS_perf_event_open = 298;
-proc sys_perf_event_open(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_perf_event_open, a1, a2, a3, a4, a5, a6); }
+proc sys_perf_event_open(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_perf_event_open, a1, a2, a3, a4, a5, a6); }
 const SYS_recvmmsg = 299;
-proc sys_recvmmsg(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_recvmmsg, a1, a2, a3, a4, a5, a6); }
+proc sys_recvmmsg(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_recvmmsg, a1, a2, a3, a4, a5, a6); }
 const SYS_fanotify_init = 300;
-proc sys_fanotify_init(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fanotify_init, a1, a2, a3, a4, a5, a6); }
+proc sys_fanotify_init(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fanotify_init, a1, a2, a3, a4, a5, a6); }
 const SYS_fanotify_mark = 301;
-proc sys_fanotify_mark(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fanotify_mark, a1, a2, a3, a4, a5, a6); }
+proc sys_fanotify_mark(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fanotify_mark, a1, a2, a3, a4, a5, a6); }
 const SYS_prlimit64 = 302;
-proc sys_prlimit64(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_prlimit64, a1, a2, a3, a4, a5, a6); }
+proc sys_prlimit64(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_prlimit64, a1, a2, a3, a4, a5, a6); }
 const SYS_name_to_handle_at = 303;
-proc sys_name_to_handle_at(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_name_to_handle_at, a1, a2, a3, a4, a5, a6); }
+proc sys_name_to_handle_at(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_name_to_handle_at, a1, a2, a3, a4, a5, a6); }
 const SYS_open_by_handle_at = 304;
-proc sys_open_by_handle_at(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_open_by_handle_at, a1, a2, a3, a4, a5, a6); }
+proc sys_open_by_handle_at(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_open_by_handle_at, a1, a2, a3, a4, a5, a6); }
 const SYS_clock_adjtime = 305;
-proc sys_clock_adjtime(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_clock_adjtime, a1, a2, a3, a4, a5, a6); }
+proc sys_clock_adjtime(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_clock_adjtime, a1, a2, a3, a4, a5, a6); }
 const SYS_syncfs = 306;
-proc sys_syncfs(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_syncfs, a1, a2, a3, a4, a5, a6); }
+proc sys_syncfs(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_syncfs, a1, a2, a3, a4, a5, a6); }
 const SYS_sendmmsg = 307;
-proc sys_sendmmsg(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sendmmsg, a1, a2, a3, a4, a5, a6); }
+proc sys_sendmmsg(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sendmmsg, a1, a2, a3, a4, a5, a6); }
 const SYS_setns = 308;
-proc sys_setns(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setns, a1, a2, a3, a4, a5, a6); }
+proc sys_setns(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setns, a1, a2, a3, a4, a5, a6); }
 const SYS_getcpu = 309;
-proc sys_getcpu(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getcpu, a1, a2, a3, a4, a5, a6); }
+proc sys_getcpu(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getcpu, a1, a2, a3, a4, a5, a6); }
 const SYS_process_vm_readv = 310;
-proc sys_process_vm_readv(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_process_vm_readv, a1, a2, a3, a4, a5, a6); }
+proc sys_process_vm_readv(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_process_vm_readv, a1, a2, a3, a4, a5, a6); }
 const SYS_process_vm_writev = 311;
-proc sys_process_vm_writev(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_process_vm_writev, a1, a2, a3, a4, a5, a6); }
+proc sys_process_vm_writev(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_process_vm_writev, a1, a2, a3, a4, a5, a6); }
 const SYS_kcmp = 312;
-proc sys_kcmp(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_kcmp, a1, a2, a3, a4, a5, a6); }
+proc sys_kcmp(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_kcmp, a1, a2, a3, a4, a5, a6); }
 const SYS_finit_module = 313;
-proc sys_finit_module(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_finit_module, a1, a2, a3, a4, a5, a6); }
+proc sys_finit_module(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_finit_module, a1, a2, a3, a4, a5, a6); }
 const SYS_sched_setattr = 314;
-proc sys_sched_setattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sched_setattr, a1, a2, a3, a4, a5, a6); }
+proc sys_sched_setattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sched_setattr, a1, a2, a3, a4, a5, a6); }
 const SYS_sched_getattr = 315;
-proc sys_sched_getattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_sched_getattr, a1, a2, a3, a4, a5, a6); }
+proc sys_sched_getattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_sched_getattr, a1, a2, a3, a4, a5, a6); }
 const SYS_renameat2 = 316;
-proc sys_renameat2(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_renameat2, a1, a2, a3, a4, a5, a6); }
+proc sys_renameat2(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_renameat2, a1, a2, a3, a4, a5, a6); }
 const SYS_seccomp = 317;
-proc sys_seccomp(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_seccomp, a1, a2, a3, a4, a5, a6); }
+proc sys_seccomp(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_seccomp, a1, a2, a3, a4, a5, a6); }
 const SYS_getrandom = 318;
-proc sys_getrandom(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getrandom, a1, a2, a3, a4, a5, a6); }
+proc sys_getrandom(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getrandom, a1, a2, a3, a4, a5, a6); }
 const SYS_memfd_create = 319;
-proc sys_memfd_create(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_memfd_create, a1, a2, a3, a4, a5, a6); }
+proc sys_memfd_create(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_memfd_create, a1, a2, a3, a4, a5, a6); }
 const SYS_kexec_file_load = 320;
-proc sys_kexec_file_load(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_kexec_file_load, a1, a2, a3, a4, a5, a6); }
+proc sys_kexec_file_load(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_kexec_file_load, a1, a2, a3, a4, a5, a6); }
 const SYS_bpf = 321;
-proc sys_bpf(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_bpf, a1, a2, a3, a4, a5, a6); }
+proc sys_bpf(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_bpf, a1, a2, a3, a4, a5, a6); }
 const SYS_execveat = 322;
-proc sys_execveat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_execveat, a1, a2, a3, a4, a5, a6); }
+proc sys_execveat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_execveat, a1, a2, a3, a4, a5, a6); }
 const SYS_userfaultfd = 323;
-proc sys_userfaultfd(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_userfaultfd, a1, a2, a3, a4, a5, a6); }
+proc sys_userfaultfd(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_userfaultfd, a1, a2, a3, a4, a5, a6); }
 const SYS_membarrier = 324;
-proc sys_membarrier(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_membarrier, a1, a2, a3, a4, a5, a6); }
+proc sys_membarrier(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_membarrier, a1, a2, a3, a4, a5, a6); }
 const SYS_mlock2 = 325;
-proc sys_mlock2(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mlock2, a1, a2, a3, a4, a5, a6); }
+proc sys_mlock2(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mlock2, a1, a2, a3, a4, a5, a6); }
 const SYS_copy_file_range = 326;
-proc sys_copy_file_range(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_copy_file_range, a1, a2, a3, a4, a5, a6); }
+proc sys_copy_file_range(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_copy_file_range, a1, a2, a3, a4, a5, a6); }
 const SYS_preadv2 = 327;
-proc sys_preadv2(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_preadv2, a1, a2, a3, a4, a5, a6); }
+proc sys_preadv2(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_preadv2, a1, a2, a3, a4, a5, a6); }
 const SYS_pwritev2 = 328;
-proc sys_pwritev2(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pwritev2, a1, a2, a3, a4, a5, a6); }
+proc sys_pwritev2(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pwritev2, a1, a2, a3, a4, a5, a6); }
 const SYS_pkey_mprotect = 329;
-proc sys_pkey_mprotect(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pkey_mprotect, a1, a2, a3, a4, a5, a6); }
+proc sys_pkey_mprotect(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pkey_mprotect, a1, a2, a3, a4, a5, a6); }
 const SYS_pkey_alloc = 330;
-proc sys_pkey_alloc(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pkey_alloc, a1, a2, a3, a4, a5, a6); }
+proc sys_pkey_alloc(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pkey_alloc, a1, a2, a3, a4, a5, a6); }
 const SYS_pkey_free = 331;
-proc sys_pkey_free(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pkey_free, a1, a2, a3, a4, a5, a6); }
+proc sys_pkey_free(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pkey_free, a1, a2, a3, a4, a5, a6); }
 const SYS_statx = 332;
-proc sys_statx(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_statx, a1, a2, a3, a4, a5, a6); }
+proc sys_statx(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_statx, a1, a2, a3, a4, a5, a6); }
 const SYS_io_pgetevents = 333;
-proc sys_io_pgetevents(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_io_pgetevents, a1, a2, a3, a4, a5, a6); }
+proc sys_io_pgetevents(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_io_pgetevents, a1, a2, a3, a4, a5, a6); }
 const SYS_rseq = 334;
-proc sys_rseq(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_rseq, a1, a2, a3, a4, a5, a6); }
+proc sys_rseq(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_rseq, a1, a2, a3, a4, a5, a6); }
 const SYS_uretprobe = 335;
-proc sys_uretprobe(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_uretprobe, a1, a2, a3, a4, a5, a6); }
+proc sys_uretprobe(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_uretprobe, a1, a2, a3, a4, a5, a6); }
 const SYS_uprobe = 336;
-proc sys_uprobe(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_uprobe, a1, a2, a3, a4, a5, a6); }
+proc sys_uprobe(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_uprobe, a1, a2, a3, a4, a5, a6); }
 const SYS_pidfd_send_signal = 424;
-proc sys_pidfd_send_signal(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pidfd_send_signal, a1, a2, a3, a4, a5, a6); }
+proc sys_pidfd_send_signal(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pidfd_send_signal, a1, a2, a3, a4, a5, a6); }
 const SYS_io_uring_setup = 425;
-proc sys_io_uring_setup(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_io_uring_setup, a1, a2, a3, a4, a5, a6); }
+proc sys_io_uring_setup(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_io_uring_setup, a1, a2, a3, a4, a5, a6); }
 const SYS_io_uring_enter = 426;
-proc sys_io_uring_enter(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_io_uring_enter, a1, a2, a3, a4, a5, a6); }
+proc sys_io_uring_enter(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_io_uring_enter, a1, a2, a3, a4, a5, a6); }
 const SYS_io_uring_register = 427;
-proc sys_io_uring_register(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_io_uring_register, a1, a2, a3, a4, a5, a6); }
+proc sys_io_uring_register(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_io_uring_register, a1, a2, a3, a4, a5, a6); }
 const SYS_open_tree = 428;
-proc sys_open_tree(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_open_tree, a1, a2, a3, a4, a5, a6); }
+proc sys_open_tree(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_open_tree, a1, a2, a3, a4, a5, a6); }
 const SYS_move_mount = 429;
-proc sys_move_mount(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_move_mount, a1, a2, a3, a4, a5, a6); }
+proc sys_move_mount(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_move_mount, a1, a2, a3, a4, a5, a6); }
 const SYS_fsopen = 430;
-proc sys_fsopen(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fsopen, a1, a2, a3, a4, a5, a6); }
+proc sys_fsopen(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fsopen, a1, a2, a3, a4, a5, a6); }
 const SYS_fsconfig = 431;
-proc sys_fsconfig(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fsconfig, a1, a2, a3, a4, a5, a6); }
+proc sys_fsconfig(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fsconfig, a1, a2, a3, a4, a5, a6); }
 const SYS_fsmount = 432;
-proc sys_fsmount(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fsmount, a1, a2, a3, a4, a5, a6); }
+proc sys_fsmount(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fsmount, a1, a2, a3, a4, a5, a6); }
 const SYS_fspick = 433;
-proc sys_fspick(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fspick, a1, a2, a3, a4, a5, a6); }
+proc sys_fspick(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fspick, a1, a2, a3, a4, a5, a6); }
 const SYS_pidfd_open = 434;
-proc sys_pidfd_open(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pidfd_open, a1, a2, a3, a4, a5, a6); }
+proc sys_pidfd_open(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pidfd_open, a1, a2, a3, a4, a5, a6); }
 const SYS_clone3 = 435;
-proc sys_clone3(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_clone3, a1, a2, a3, a4, a5, a6); }
+proc sys_clone3(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_clone3, a1, a2, a3, a4, a5, a6); }
 const SYS_close_range = 436;
-proc sys_close_range(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_close_range, a1, a2, a3, a4, a5, a6); }
+proc sys_close_range(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_close_range, a1, a2, a3, a4, a5, a6); }
 const SYS_openat2 = 437;
-proc sys_openat2(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_openat2, a1, a2, a3, a4, a5, a6); }
+proc sys_openat2(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_openat2, a1, a2, a3, a4, a5, a6); }
 const SYS_pidfd_getfd = 438;
-proc sys_pidfd_getfd(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_pidfd_getfd, a1, a2, a3, a4, a5, a6); }
+proc sys_pidfd_getfd(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_pidfd_getfd, a1, a2, a3, a4, a5, a6); }
 const SYS_faccessat2 = 439;
-proc sys_faccessat2(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_faccessat2, a1, a2, a3, a4, a5, a6); }
+proc sys_faccessat2(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_faccessat2, a1, a2, a3, a4, a5, a6); }
 const SYS_process_madvise = 440;
-proc sys_process_madvise(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_process_madvise, a1, a2, a3, a4, a5, a6); }
+proc sys_process_madvise(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_process_madvise, a1, a2, a3, a4, a5, a6); }
 const SYS_epoll_pwait2 = 441;
-proc sys_epoll_pwait2(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_epoll_pwait2, a1, a2, a3, a4, a5, a6); }
+proc sys_epoll_pwait2(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_epoll_pwait2, a1, a2, a3, a4, a5, a6); }
 const SYS_mount_setattr = 442;
-proc sys_mount_setattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mount_setattr, a1, a2, a3, a4, a5, a6); }
+proc sys_mount_setattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mount_setattr, a1, a2, a3, a4, a5, a6); }
 const SYS_quotactl_fd = 443;
-proc sys_quotactl_fd(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_quotactl_fd, a1, a2, a3, a4, a5, a6); }
+proc sys_quotactl_fd(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_quotactl_fd, a1, a2, a3, a4, a5, a6); }
 const SYS_landlock_create_ruleset = 444;
-proc sys_landlock_create_ruleset(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_landlock_create_ruleset, a1, a2, a3, a4, a5, a6); }
+proc sys_landlock_create_ruleset(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_landlock_create_ruleset, a1, a2, a3, a4, a5, a6); }
 const SYS_landlock_add_rule = 445;
-proc sys_landlock_add_rule(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_landlock_add_rule, a1, a2, a3, a4, a5, a6); }
+proc sys_landlock_add_rule(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_landlock_add_rule, a1, a2, a3, a4, a5, a6); }
 const SYS_landlock_restrict_self = 446;
-proc sys_landlock_restrict_self(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_landlock_restrict_self, a1, a2, a3, a4, a5, a6); }
+proc sys_landlock_restrict_self(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_landlock_restrict_self, a1, a2, a3, a4, a5, a6); }
 const SYS_memfd_secret = 447;
-proc sys_memfd_secret(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_memfd_secret, a1, a2, a3, a4, a5, a6); }
+proc sys_memfd_secret(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_memfd_secret, a1, a2, a3, a4, a5, a6); }
 const SYS_process_mrelease = 448;
-proc sys_process_mrelease(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_process_mrelease, a1, a2, a3, a4, a5, a6); }
+proc sys_process_mrelease(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_process_mrelease, a1, a2, a3, a4, a5, a6); }
 const SYS_futex_waitv = 449;
-proc sys_futex_waitv(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_futex_waitv, a1, a2, a3, a4, a5, a6); }
+proc sys_futex_waitv(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_futex_waitv, a1, a2, a3, a4, a5, a6); }
 const SYS_set_mempolicy_home_node = 450;
-proc sys_set_mempolicy_home_node(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_set_mempolicy_home_node, a1, a2, a3, a4, a5, a6); }
+proc sys_set_mempolicy_home_node(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_set_mempolicy_home_node, a1, a2, a3, a4, a5, a6); }
 const SYS_cachestat = 451;
-proc sys_cachestat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_cachestat, a1, a2, a3, a4, a5, a6); }
+proc sys_cachestat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_cachestat, a1, a2, a3, a4, a5, a6); }
 const SYS_fchmodat2 = 452;
-proc sys_fchmodat2(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fchmodat2, a1, a2, a3, a4, a5, a6); }
+proc sys_fchmodat2(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fchmodat2, a1, a2, a3, a4, a5, a6); }
 const SYS_map_shadow_stack = 453;
-proc sys_map_shadow_stack(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_map_shadow_stack, a1, a2, a3, a4, a5, a6); }
+proc sys_map_shadow_stack(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_map_shadow_stack, a1, a2, a3, a4, a5, a6); }
 const SYS_futex_wake = 454;
-proc sys_futex_wake(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_futex_wake, a1, a2, a3, a4, a5, a6); }
+proc sys_futex_wake(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_futex_wake, a1, a2, a3, a4, a5, a6); }
 const SYS_futex_wait = 455;
-proc sys_futex_wait(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_futex_wait, a1, a2, a3, a4, a5, a6); }
+proc sys_futex_wait(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_futex_wait, a1, a2, a3, a4, a5, a6); }
 const SYS_futex_requeue = 456;
-proc sys_futex_requeue(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_futex_requeue, a1, a2, a3, a4, a5, a6); }
+proc sys_futex_requeue(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_futex_requeue, a1, a2, a3, a4, a5, a6); }
 const SYS_statmount = 457;
-proc sys_statmount(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_statmount, a1, a2, a3, a4, a5, a6); }
+proc sys_statmount(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_statmount, a1, a2, a3, a4, a5, a6); }
 const SYS_listmount = 458;
-proc sys_listmount(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_listmount, a1, a2, a3, a4, a5, a6); }
+proc sys_listmount(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_listmount, a1, a2, a3, a4, a5, a6); }
 const SYS_lsm_get_self_attr = 459;
-proc sys_lsm_get_self_attr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_lsm_get_self_attr, a1, a2, a3, a4, a5, a6); }
+proc sys_lsm_get_self_attr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_lsm_get_self_attr, a1, a2, a3, a4, a5, a6); }
 const SYS_lsm_set_self_attr = 460;
-proc sys_lsm_set_self_attr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_lsm_set_self_attr, a1, a2, a3, a4, a5, a6); }
+proc sys_lsm_set_self_attr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_lsm_set_self_attr, a1, a2, a3, a4, a5, a6); }
 const SYS_lsm_list_modules = 461;
-proc sys_lsm_list_modules(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_lsm_list_modules, a1, a2, a3, a4, a5, a6); }
+proc sys_lsm_list_modules(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_lsm_list_modules, a1, a2, a3, a4, a5, a6); }
 const SYS_mseal = 462;
-proc sys_mseal(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_mseal, a1, a2, a3, a4, a5, a6); }
+proc sys_mseal(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_mseal, a1, a2, a3, a4, a5, a6); }
 const SYS_setxattrat = 463;
-proc sys_setxattrat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_setxattrat, a1, a2, a3, a4, a5, a6); }
+proc sys_setxattrat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_setxattrat, a1, a2, a3, a4, a5, a6); }
 const SYS_getxattrat = 464;
-proc sys_getxattrat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_getxattrat, a1, a2, a3, a4, a5, a6); }
+proc sys_getxattrat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_getxattrat, a1, a2, a3, a4, a5, a6); }
 const SYS_listxattrat = 465;
-proc sys_listxattrat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_listxattrat, a1, a2, a3, a4, a5, a6); }
+proc sys_listxattrat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_listxattrat, a1, a2, a3, a4, a5, a6); }
 const SYS_removexattrat = 466;
-proc sys_removexattrat(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_removexattrat, a1, a2, a3, a4, a5, a6); }
+proc sys_removexattrat(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_removexattrat, a1, a2, a3, a4, a5, a6); }
 const SYS_open_tree_attr = 467;
-proc sys_open_tree_attr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_open_tree_attr, a1, a2, a3, a4, a5, a6); }
+proc sys_open_tree_attr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_open_tree_attr, a1, a2, a3, a4, a5, a6); }
 const SYS_file_getattr = 468;
-proc sys_file_getattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_file_getattr, a1, a2, a3, a4, a5, a6); }
+proc sys_file_getattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_file_getattr, a1, a2, a3, a4, a5, a6); }
 const SYS_file_setattr = 469;
-proc sys_file_setattr(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_file_setattr, a1, a2, a3, a4, a5, a6); }
+proc sys_file_setattr(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_file_setattr, a1, a2, a3, a4, a5, a6); }
 const SYS_listns = 470;
-proc sys_listns(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_listns, a1, a2, a3, a4, a5, a6); }
+proc sys_listns(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_listns, a1, a2, a3, a4, a5, a6); }
 const SYS_rseq_slice_yield = 471;
-proc sys_rseq_slice_yield(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_rseq_slice_yield, a1, a2, a3, a4, a5, a6); }
+proc sys_rseq_slice_yield(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_rseq_slice_yield, a1, a2, a3, a4, a5, a6); }
 const SYS_fchroot = 472;
-proc sys_fchroot(a1: int, a2: int, a3: int, a4: int, a5: int, a6: int) -> int { return syscall(SYS_fchroot, a1, a2, a3, a4, a5, a6); }
+proc sys_fchroot(a1: u64 = 0, a2: u64 = 0, a3: u64 = 0, a4: u64 = 0, a5: u64 = 0, a6: u64 = 0) -> i64 { return syscall(SYS_fchroot, a1, a2, a3, a4, a5, a6); }

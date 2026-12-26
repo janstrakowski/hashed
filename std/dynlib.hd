@@ -1,13 +1,19 @@
-// Runtime dynamic library loading and C ABI FFI helpers for Hashed.
+// std.dynlib — Runtime dynamic library loading and C ABI FFI helpers (spec §13.12).
 
-proc open(path: string) -> int {
+const Library: type;
+
+proc open(path: string) -> Library {
     return dynlib_open[path];
 }
 
-proc sym(handle: int, name: string) -> int {
-    return dynlib_sym[handle, name];
+proc sym(lib: Library, name: string) -> ptr {
+    return dynlib_sym[lib, name];
 }
 
-proc close(handle: int) {
-    return dynlib_close(handle);
+proc close(lib: Library) {
+    dynlib_close(lib);
+}
+
+proc call_c(fn_ptr: ptr, args: any) -> u64 {
+    return dynlib_call(fn_ptr, args);
 }

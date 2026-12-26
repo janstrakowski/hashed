@@ -1,10 +1,25 @@
-// Hashed standard library root module.
-// Submodules available automatically:
-//   std.io
-//   std.fs
-//   std.collections
-//   std.math
-//   std.str
-//   std.sys.linux_amd64
+// Hashed standard library root module (spec §13.1).
+// Automatically imported into every module unless `nostdlib` is declared.
+// Zero libc dependency.
 
-const version = "0.1.0";
+const VERSION: string = "1.0-draft";
+
+// Core abstract supertypes
+const Int: type;
+const UInt: type;          // inherits Int
+const SInt: type;          // inherits Int
+const Float: type;
+const Stack: type;
+const Heap: type;
+const Init: type;          // requires ::init(self: &Self)
+const Cond: type;          // requires ::cond(self: Self) -> bool
+const Format: type;        // requires ::format(self: Self) -> string
+
+// Operator protocol supertypes
+const Call: type;          // requires ::call
+const Assign: type;        // requires ::assign
+const ImplicitCast: type;  // requires ::cast
+const Add: type;  const Sub: type;  const Mul: type;  const Div: type;  const Rem: type;
+const Neg: type;  const Pos: type;
+const Eq: type;   const Ne: type;   const Lt: type;   const Le: type;   const Gt: type;   const Ge: type;
+const And: type;  const Or: type;   const Xor: type;  const Not: type;

@@ -1,21 +1,25 @@
-// Compile-time multi-backend compilation facilities for Hashed.
+// std.compile — Compile-time multi-backend compilation facilities (spec §13.12).
 
-proc to_spirv(target: any, stage: string) -> struct {
-    return compile_spirv(target, stage);
+proc to_bytecode(target: any) -> u8[] {
+    return compile_bytecode(target);
 }
 
-proc to_compute(target: any) -> struct {
+proc to_x64(target: any) -> u8[] {
+    return compile_x64(target);
+}
+
+proc to_spirv(kernel: any, stage: string) -> u32[] {
+    return compile_spirv(kernel, stage);
+}
+
+proc to_compute(target: any) -> u32[] {
     return compile_spirv(target, "compute");
 }
 
-proc to_vertex(target: any) -> struct {
+proc to_vertex(target: any) -> u32[] {
     return compile_spirv(target, "vertex");
 }
 
-proc to_fragment(target: any) -> struct {
+proc to_fragment(target: any) -> u32[] {
     return compile_spirv(target, "fragment");
-}
-
-proc to_x64(target: string) -> struct {
-    return compile_x64(target);
 }

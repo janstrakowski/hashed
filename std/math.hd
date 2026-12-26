@@ -1,53 +1,97 @@
-// Math constants and utilities for Hashed.
+// std.math — Generic Numeric Math (spec §13.8).
 
-const PI = 3.141592653589793;
-const E = 2.718281828459045;
-const TAU = 6.283185307179586;
+const PI: f64 = 3.141592653589793;
+const E: f64 = 2.718281828459045;
+const TAU: f64 = 6.283185307179586;
 
-proc abs(x: int) -> int {
-    return if check (x < 0) { -x } else { x };
+proc abs(x: Int) -> typeof(x) {
+    return if x < 0 { -x } else { x };
 }
 
-proc min(a: int, b: int) -> int {
-    return if check (a < b) { a } else { b };
+proc abs(x: Float) -> typeof(x) {
+    return if x < 0.0 { -x } else { x };
 }
 
-proc max(a: int, b: int) -> int {
-    return if check (a > b) { a } else { b };
+proc min(a: Int, b: typeof(a)) -> typeof(a) {
+    return if a < b { a } else { b };
 }
 
-proc clamp(x: int, lo: int, hi: int) -> int {
-    return if check (x < lo) { lo } else if check (x > hi) { hi } else { x };
+proc min(a: Float, b: typeof(a)) -> typeof(a) {
+    return if a < b { a } else { b };
 }
 
-proc pow(base: int, exp: int) -> int {
-    var result = 1;
-    var i = 0;
+proc max(a: Int, b: typeof(a)) -> typeof(a) {
+    return if a > b { a } else { b };
+}
+
+proc max(a: Float, b: typeof(a)) -> typeof(a) {
+    return if a > b { a } else { b };
+}
+
+proc clamp(x: Int, lo: typeof(x), hi: typeof(x)) -> typeof(x) {
+    return if x < lo { lo } else if x > hi { hi } else { x };
+}
+
+proc clamp(x: Float, lo: typeof(x), hi: typeof(x)) -> typeof(x) {
+    return if x < lo { lo } else if x > hi { hi } else { x };
+}
+
+proc pow(base: Int, exp: UInt) -> typeof(base) {
+    var result: typeof(base) = 1;
+    var i: UInt = 0;
     loop {
-        if check (i >= exp) { break; };
-        set result = result * base;
-        set i = i + 1;
+        if i >= exp { break; };
+        result = result * base;
+        i = i + 1;
     };
     return result;
 }
 
-proc gcd(a: int, b: int) -> int {
+proc pow(base: Float, exp: typeof(base)) -> typeof(base) {
+    return math_pow(base, exp);
+}
+
+proc sqrt(x: Float) -> typeof(x) {
+    return math_sqrt(x);
+}
+
+proc sin(x: Float) -> typeof(x) {
+    return math_sin(x);
+}
+
+proc cos(x: Float) -> typeof(x) {
+    return math_cos(x);
+}
+
+proc tan(x: Float) -> typeof(x) {
+    return math_tan(x);
+}
+
+proc floor(x: Float) -> typeof(x) {
+    return math_floor(x);
+}
+
+proc ceil(x: Float) -> typeof(x) {
+    return math_ceil(x);
+}
+
+proc gcd(a: Int, b: typeof(a)) -> typeof(a) {
     var x = abs(a);
     var y = abs(b);
     loop {
-        if check (y == 0) { break x; };
+        if y == 0 { break x; };
         const r = x % y;
-        set x = y;
-        set y = r;
+        x = y;
+        y = r;
     }
 }
 
-proc factorial(n: int) -> int {
-    var acc = 1;
-    var i = 2;
+proc factorial(n: u64) -> u64 {
+    var acc: u64 = 1;
+    var i: u64 = 2;
     loop {
-        if check (i > n) { break acc; };
-        set acc = acc * i;
-        set i = i + 1;
+        if i > n { break acc; };
+        acc = acc * i;
+        i = i + 1;
     }
 }

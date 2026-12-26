@@ -1,0 +1,97 @@
+// std.type — Compile-time Type Reflection & Construction API (spec §13.2).
+// Executed on the Hashed compile-time VM via TYPE_OP.
+
+// Reflection & queries
+proc of(v: any) -> type {
+    return type_of(v);
+}
+
+proc name(T: type) -> string {
+    return type_op_name(T);
+}
+
+proc size_of(T: type) -> u64 {
+    return type_op_size_of(T);
+}
+
+proc align_of(T: type) -> u64 {
+    return type_op_align_of(T);
+}
+
+proc inherits(T: type, Super: type) -> bool {
+    return type_op_inherits(T, Super);
+}
+
+proc is_abstract(T: type) -> bool {
+    return type_op_is_abstract(T);
+}
+
+proc is_int(T: type) -> bool {
+    return type_op_is_int(T);
+}
+
+proc is_uint(T: type) -> bool {
+    return type_op_is_uint(T);
+}
+
+proc is_sint(T: type) -> bool {
+    return type_op_is_sint(T);
+}
+
+proc is_float(T: type) -> bool {
+    return type_op_is_float(T);
+}
+
+proc bit_width(T: type) -> u64 {
+    return type_op_bit_width[T];
+}
+
+// Introspection
+proc supertypes(T: type) -> type[] {
+    return type_op_supertypes(T);
+}
+
+proc fields(T: type) -> FieldInfo[] {
+    return type_op_fields(T);
+}
+
+proc assoc_consts(T: type) -> AssocInfo[] {
+    return type_op_assoc_consts(T);
+}
+
+proc proc_params(T: type) -> ParamInfo[] {
+    return type_op_proc_params(T);
+}
+
+proc proc_returns(T: type) -> type[] {
+    return type_op_proc_returns(T);
+}
+
+proc has_implicit_cast(From: type, To: type) -> bool {
+    return type_op_has_implicit_cast(From, To);
+}
+
+// Type construction
+proc make_uint(bits: u64) -> type {
+    return type_op_make_uint(bits);
+}
+
+proc make_sint(bits: u64) -> type {
+    return type_op_make_sint(bits);
+}
+
+proc make_struct(fields: FieldDesc[], supers: type[] = ()) -> type {
+    return type_op_make_struct(fields, supers);
+}
+
+proc make_abstract(supers: type[] = ()) -> type {
+    return type_op_make_abstract(supers);
+}
+
+proc attach_const(T: type, name: string, value: any) {
+    type_op_attach_const(T, name, value);
+}
+
+proc specialize(GenericProc: any, type_args: type[]) -> any {
+    return type_op_specialize(GenericProc, type_args);
+}

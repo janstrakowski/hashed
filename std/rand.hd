@@ -1,15 +1,20 @@
-// Cryptographic randomness via Linux amd64 SYS_getrandom (318).
+// std.rand — Cryptographic Randomness via Linux getrandom(2) (spec §13.12).
+// Zero libc dependency.
 
-const SYS_GETRANDOM = 318;
+const SYS_GETRANDOM: u64 = 318;
 
-proc rand_u64() -> int {
+proc fill_bytes(buf: u8[]) {
+    _ = syscall(SYS_GETRANDOM, buf, len(buf), 0);
+}
+
+proc u64_rand() -> u64 {
     const buf = alloc_buf(8);
-    syscall(SYS_GETRANDOM, buf, 8, 0);
+    _ = syscall(SYS_GETRANDOM, buf, 8, 0);
     return read_u64(buf);
 }
 
-proc rand_f32() -> float {
-    // Map lower 24 bits into [0.0, 1.0)
-    const bits = rand_u64() and 0xFFFFFF;
-    return bits / 16777216.0;
+proc f64_rand() -> f64 {
+    // Map upper 53 bits uniformly into [0.0, 1.0)
+    const bits = u64_rand() and 0x1FFFFFFFFFFFFF;
+    return bits / 9007199254740992.0;
 }

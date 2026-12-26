@@ -1,12 +1,31 @@
-// Monotonic clock via Linux amd64 SYS_clock_gettime (228).
+// std.time — Clocks & Sleep via Linux amd64 syscalls (spec §13.12).
+// Zero libc dependency.
 
-const SYS_CLOCK_GETTIME = 228;
-const CLOCK_MONOTONIC = 1;
+const SYS_CLOCK_GETTIME: u64 = 228;
+const SYS_NANOSLEEP: u64 = 35;
 
-proc monotonic_ns() -> int {
+const CLOCK_REALTIME: u64 = 0;
+const CLOCK_MONOTONIC: u64 = 1;
+
+proc monotonic_ns() -> u64 {
     const ts = alloc_buf(16);
-    syscall(SYS_CLOCK_GETTIME, CLOCK_MONOTONIC, ts);
+    _ = syscall(SYS_CLOCK_GETTIME, CLOCK_MONOTONIC, ts);
     const sec = read_u64(ts);
     const nsec = read_u64(ts + 8);
     return sec * 1000000000 + nsec;
+}
+
+proc realtime_ns() -> u64 {
+    const ts = alloc_buf(16);
+    _ = syscall(SYS_CLOCK_GETTIME, CLOCK_REALTIME, ts);
+    const sec = read_u64(ts);
+    const nsec = read_u64(ts + 8);
+    return sec * 1000000000 + nsec;
+}
+
+proc sleep_ns(ns: u64) {
+    const req = alloc_buf(16);
+    write_u64(req, ns / 1000000000);
+    write_u64(req + 8, ns % 1000000000);
+    _ = syscall(SYS_NANOSLEEP, req, 0);
 }

@@ -1,17 +1,17 @@
-// High-level shader and GPU compute invocation helpers for Hashed.
+// std.gpu — High-level shader and GPU compute invocation helpers (spec §13.12).
 
-proc shader_compute(kernel: any) -> struct {
+proc shader_compute(kernel: any) -> u32[] {
     return compile_spirv(kernel, "compute");
 }
 
-proc shader_vertex(kernel: any) -> struct {
+proc shader_vertex(kernel: any) -> u32[] {
     return compile_spirv(kernel, "vertex");
 }
 
-proc shader_fragment(kernel: any) -> struct {
+proc shader_fragment(kernel: any) -> u32[] {
     return compile_spirv(kernel, "fragment");
 }
 
-proc run_compute(shader: any, input: any) -> any {
-    return dispatch_compute(shader, input);
+proc dispatch_compute(shader: u32[], input: any) -> any {
+    return dispatch_compute_kernel(shader, input);
 }

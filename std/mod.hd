@@ -1,0 +1,14 @@
+// std.mod — Compile-time Dynamic Module Registration API (spec §13.3).
+// Subject to VM capability policy (unrestricted in Path Mode; virtual `/` in Project Mode).
+
+proc add(name: string, path: string) {
+    mod_add(name, path);
+}
+
+proc add_so(name: string, so_path: string) {
+    mod_add_so(name, so_path);
+}
+
+proc exists(name: string) -> bool {
+    return mod_exists(name);
+}

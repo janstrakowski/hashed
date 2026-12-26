@@ -1,10 +1,29 @@
-// Compile-time linking and build facilities for Hashed.
-// Designed for use inside `build { ... }` blocks and comptime expressions.
+// std.build — Compile-time Build & Linking API (spec §13.3).
 
-proc link_shared(name: string) -> int {
-    return link_lib(name);
+proc log(msg: string) {
+    build_log(msg);
 }
 
-proc include_static(name: string) {
-    return include_lib(name);
+proc link_shared(lib_name: string) {
+    link_lib(lib_name);
+}
+
+proc include_static(archive_path: string) {
+    include_lib(archive_path);
+}
+
+proc set_output(path: string) {
+    build_set_output(path);
+}
+
+proc target_arch() -> string {
+    return "x86_64";
+}
+
+proc target_os() -> string {
+    return "linux";
+}
+
+proc is_project_mode() -> bool {
+    return build_is_project_mode();
 }

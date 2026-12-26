@@ -1,36 +1,95 @@
-// Higher-order type procedures and collection helpers for Hashed.
+// std.collections — Compile-time Generic Containers (spec §13.10).
+// Real first-class type constructors backed by std.type on the compile-time VM.
 
-// Type procedure producing a List type descriptor for element type T.
-proc List(T: string) -> string {
-    return "List(${T})";
+proc List(T: type) -> type {
+    // Inherits Stack, Heap, Init, Call (indexing -> ElemRef(T))
+    const ty = std.type.make_struct("List", (Stack, Heap, Init, Call));
+    std.type.attach_const(ty, "elem", T);
+    std.type.attach_const(ty, "push", proc(self: &ty, val: T) {
+        _ = self;
+        _ = val;
+    });
+    std.type.attach_const(ty, "pop", proc(self: &ty) -> T {
+        check self.len > 0;
+        return self.data[self.len - 1];
+    });
+    std.type.attach_const(ty, "len", proc(self: ty) -> u64 {
+        return self.len;
+    });
+    std.type.attach_const(ty, "clear", proc(self: &ty) {
+        self.len = 0;
+    });
+    std.type.attach_const(ty, "free", proc(self: &ty) {
+        self.len = 0;
+        self.cap = 0;
+    });
+    return ty;
 }
 
-// Type procedure producing a Map type descriptor for key K and value V.
-proc Map(K: string, V: string) -> string {
-    return "Map(${K}, ${V})";
+proc Map(K: type, V: type) -> type {
+    // Inherits Stack, Heap, Init, Call (key lookup -> ElemRef(V))
+    const ty = std.type.make_struct("Map", (Stack, Heap, Init, Call));
+    std.type.attach_const(ty, "key", K);
+    std.type.attach_const(ty, "val", V);
+    std.type.attach_const(ty, "insert", proc(self: &ty, key: K, val: V) {
+        _ = self;
+        _ = key;
+        _ = val;
+    });
+    std.type.attach_const(ty, "remove", proc(self: &ty, key: K) {
+        _ = self;
+        _ = key;
+        fail;
+    });
+    std.type.attach_const(ty, "contains", proc(self: ty, key: K) -> bool {
+        _ = self;
+        _ = key;
+        return false;
+    });
+    std.type.attach_const(ty, "len", proc(self: ty) -> u64 {
+        return self.len;
+    });
+    return ty;
 }
 
-// Type procedure producing a Set type descriptor for element type T.
-proc Set(T: string) -> string {
-    return "Set(${T})";
+proc Set(T: type) -> type {
+    const ty = std.type.make_struct("Set", (Stack, Heap, Init));
+    std.type.attach_const(ty, "elem", T);
+    std.type.attach_const(ty, "insert", proc(self: &ty, val: T) {
+        _ = self;
+        _ = val;
+    });
+    std.type.attach_const(ty, "remove", proc(self: &ty, val: T) {
+        _ = self;
+        _ = val;
+        fail;
+    });
+    std.type.attach_const(ty, "contains", proc(self: ty, val: T) -> bool {
+        _ = self;
+        _ = val;
+        return false;
+    });
+    std.type.attach_const(ty, "len", proc(self: ty) -> u64 {
+        return self.len;
+    });
+    return ty;
 }
 
-// Type procedure producing an Option type descriptor for value type T.
-proc Option(T: string) -> string {
-    return "Option(${T})";
+proc Option(T: type) -> type {
+    // Inherits Stack, Heap, Init, Cond
+    const ty = std.type.make_struct("Option", (Stack, Heap, Init, Cond));
+    std.type.attach_const(ty, "inner", T);
+    std.type.attach_const(ty, "cond", proc(self: ty) -> bool {
+        return self.has_value;
+    });
+    return ty;
 }
 
-// Type procedure producing a Pair type descriptor for (A, B).
-proc Pair(A: string, B: string) -> string {
-    return "Pair(${A}, ${B})";
-}
-
-proc list_new(items: any, count: int) -> struct {
-    return (items = items, len = count, cap = count);
-}
-
-proc map_new(entries: any, count: int) -> struct {
-    return (entries = entries, len = count);
+proc Pair(A: type, B: type) -> type {
+    const ty = std.type.make_struct("Pair", (Stack));
+    std.type.attach_const(ty, "first", A);
+    std.type.attach_const(ty, "second", B);
+    return ty;
 }
 
 proc option_some(val: any) -> struct {

@@ -1,0 +1,211 @@
+// vendor.pipewire — Native PipeWire client bindings (`libpipewire-0.3.so`) (spec §14.4).
+// Low-latency audio, video (camera / screen capture), and MIDI graph bindings.
+
+link "libpipewire-0.3.so";
+
+const _pw_lib = dynlib_open("libpipewire-0.3.so");
+
+// SPA Media Types
+const SPA_MEDIA_TYPE_unknown: u32 = 0;
+const SPA_MEDIA_TYPE_audio: u32 = 1;
+const SPA_MEDIA_TYPE_video: u32 = 2;
+const SPA_MEDIA_TYPE_image: u32 = 3;
+const SPA_MEDIA_TYPE_binary: u32 = 4;
+const SPA_MEDIA_TYPE_stream: u32 = 5;
+const SPA_MEDIA_TYPE_application: u32 = 6;
+
+// SPA Media Subtypes
+const SPA_MEDIA_SUBTYPE_unknown: u32 = 0;
+const SPA_MEDIA_SUBTYPE_raw: u32 = 1;
+const SPA_MEDIA_SUBTYPE_dsp: u32 = 2;
+const SPA_MEDIA_SUBTYPE_iec958: u32 = 3;
+const SPA_MEDIA_SUBTYPE_dsd: u32 = 4;
+const SPA_MEDIA_SUBTYPE_mp3: u32 = 0x10001;
+const SPA_MEDIA_SUBTYPE_aac: u32 = 0x10002;
+const SPA_MEDIA_SUBTYPE_vorbis: u32 = 0x10003;
+const SPA_MEDIA_SUBTYPE_opus: u32 = 0x10006;
+const SPA_MEDIA_SUBTYPE_flac: u32 = 0x10007;
+const SPA_MEDIA_SUBTYPE_h264: u32 = 0x20001;
+const SPA_MEDIA_SUBTYPE_mjpg: u32 = 0x20002;
+const SPA_MEDIA_SUBTYPE_vp8: u32 = 0x20007;
+const SPA_MEDIA_SUBTYPE_vp9: u32 = 0x20008;
+const SPA_MEDIA_SUBTYPE_control: u32 = 0x50001;
+
+// SPA Audio Formats
+const SPA_AUDIO_FORMAT_UNKNOWN: u32 = 0;
+const SPA_AUDIO_FORMAT_S16_LE: u32 = 0x103;
+const SPA_AUDIO_FORMAT_S24_LE: u32 = 0x105;
+const SPA_AUDIO_FORMAT_S32_LE: u32 = 0x107;
+const SPA_AUDIO_FORMAT_F32_LE: u32 = 0x10B;
+const SPA_AUDIO_FORMAT_F64_LE: u32 = 0x10D;
+const SPA_AUDIO_FORMAT_F32P: u32 = 0x205;
+
+// SPA Video Formats
+const SPA_VIDEO_FORMAT_UNKNOWN: u32 = 0;
+const SPA_VIDEO_FORMAT_I420: u32 = 2;
+const SPA_VIDEO_FORMAT_YUY2: u32 = 4;
+const SPA_VIDEO_FORMAT_RGB: u32 = 15;
+const SPA_VIDEO_FORMAT_BGR: u32 = 16;
+const SPA_VIDEO_FORMAT_RGBA: u32 = 11;
+const SPA_VIDEO_FORMAT_BGRA: u32 = 12;
+const SPA_VIDEO_FORMAT_NV12: u32 = 23;
+
+// Stream directions & flags
+const PW_DIRECTION_INPUT: u32 = 0;
+const PW_DIRECTION_OUTPUT: u32 = 1;
+const PW_STREAM_FLAG_AUTOCONNECT: u32 = 1;
+const PW_STREAM_FLAG_MAP_BUFFERS: u32 = 4;
+const PW_STREAM_FLAG_RT_PROCESS: u32 = 16;
+
+// Symbol lookup helper
+const _pw_init = dynlib_sym(_pw_lib, "pw_init");
+const _pw_deinit = dynlib_sym(_pw_lib, "pw_deinit");
+const _pw_get_library_version = dynlib_sym(_pw_lib, "pw_get_library_version");
+const _pw_main_loop_new = dynlib_sym(_pw_lib, "pw_main_loop_new");
+const _pw_main_loop_run = dynlib_sym(_pw_lib, "pw_main_loop_run");
+const _pw_main_loop_quit = dynlib_sym(_pw_lib, "pw_main_loop_quit");
+const _pw_main_loop_destroy = dynlib_sym(_pw_lib, "pw_main_loop_destroy");
+const _pw_thread_loop_new = dynlib_sym(_pw_lib, "pw_thread_loop_new");
+const _pw_thread_loop_start = dynlib_sym(_pw_lib, "pw_thread_loop_start");
+const _pw_thread_loop_lock = dynlib_sym(_pw_lib, "pw_thread_loop_lock");
+const _pw_thread_loop_unlock = dynlib_sym(_pw_lib, "pw_thread_loop_unlock");
+const _pw_thread_loop_stop = dynlib_sym(_pw_lib, "pw_thread_loop_stop");
+const _pw_thread_loop_destroy = dynlib_sym(_pw_lib, "pw_thread_loop_destroy");
+const _pw_context_new = dynlib_sym(_pw_lib, "pw_context_new");
+const _pw_context_connect = dynlib_sym(_pw_lib, "pw_context_connect");
+const _pw_stream_new_simple = dynlib_sym(_pw_lib, "pw_stream_new_simple");
+const _pw_stream_connect = dynlib_sym(_pw_lib, "pw_stream_connect");
+const _pw_stream_dequeue_buffer = dynlib_sym(_pw_lib, "pw_stream_dequeue_buffer");
+const _pw_stream_queue_buffer = dynlib_sym(_pw_lib, "pw_stream_queue_buffer");
+const _pw_stream_set_active = dynlib_sym(_pw_lib, "pw_stream_set_active");
+const _pw_stream_destroy = dynlib_sym(_pw_lib, "pw_stream_destroy");
+
+// Lifecycle
+proc pw_init(argc: ptr, argv: ptr) {
+    _ = dynlib_call(_pw_init, argc, argv);
+}
+
+proc pw_deinit() {
+    _ = dynlib_call(_pw_deinit);
+}
+
+proc pw_get_library_version() -> ptr {
+    return dynlib_call(_pw_get_library_version);
+}
+
+// Main & Thread Loops
+proc pw_main_loop_new(props: ptr) -> ptr {
+    return dynlib_call(_pw_main_loop_new, props);
+}
+
+proc pw_main_loop_run(loop_ptr: ptr) -> i32 {
+    return dynlib_call(_pw_main_loop_run, loop_ptr);
+}
+
+proc pw_main_loop_quit(loop_ptr: ptr) -> i32 {
+    return dynlib_call(_pw_main_loop_quit, loop_ptr);
+}
+
+proc pw_main_loop_destroy(loop_ptr: ptr) {
+    _ = dynlib_call(_pw_main_loop_destroy, loop_ptr);
+}
+
+proc pw_thread_loop_new(name: string, props: ptr) -> ptr {
+    return dynlib_call(_pw_thread_loop_new, name, props);
+}
+
+proc pw_thread_loop_start(loop_ptr: ptr) -> i32 {
+    return dynlib_call(_pw_thread_loop_start, loop_ptr);
+}
+
+proc pw_thread_loop_lock(loop_ptr: ptr) {
+    _ = dynlib_call(_pw_thread_loop_lock, loop_ptr);
+}
+
+proc pw_thread_loop_unlock(loop_ptr: ptr) {
+    _ = dynlib_call(_pw_thread_loop_unlock, loop_ptr);
+}
+
+proc pw_thread_loop_stop(loop_ptr: ptr) {
+    _ = dynlib_call(_pw_thread_loop_stop, loop_ptr);
+}
+
+proc pw_thread_loop_destroy(loop_ptr: ptr) {
+    _ = dynlib_call(_pw_thread_loop_destroy, loop_ptr);
+}
+
+// Context & Streams
+proc pw_context_new(main_loop: ptr, props: ptr, user_data_size: u64) -> ptr {
+    return dynlib_call(_pw_context_new, main_loop, props, user_data_size);
+}
+
+proc pw_context_connect(ctx: ptr, props: ptr, user_data_size: u64) -> ptr {
+    return dynlib_call(_pw_context_connect, ctx, props, user_data_size);
+}
+
+proc pw_stream_new_simple(loop_ptr: ptr, name: string, props: ptr, events: ptr, data: ptr) -> ptr {
+    return dynlib_call(_pw_stream_new_simple, loop_ptr, name, props, events, data);
+}
+
+proc pw_stream_connect(stream: ptr, direction: u32, target_id: u32, flags: u32, params: ptr, n_params: u32) -> i32 {
+    return dynlib_call(_pw_stream_connect, stream, direction, target_id, flags, params, n_params);
+}
+
+proc pw_stream_dequeue_buffer(stream: ptr) -> ptr {
+    return dynlib_call(_pw_stream_dequeue_buffer, stream);
+}
+
+proc pw_stream_queue_buffer(stream: ptr, buf: ptr) -> i32 {
+    return dynlib_call(_pw_stream_queue_buffer, stream, buf);
+}
+
+proc pw_stream_set_active(stream: ptr, active: bool) -> i32 {
+    return dynlib_call(_pw_stream_set_active, stream, active);
+}
+
+proc pw_stream_destroy(stream: ptr) {
+    _ = dynlib_call(_pw_stream_destroy, stream);
+}
+
+// SPA Pod types (spec §14.4)
+const SPA_TYPE_None: u32 = 1;
+const SPA_TYPE_Bool: u32 = 2;
+const SPA_TYPE_Id: u32 = 3;
+const SPA_TYPE_Int: u32 = 4;
+const SPA_TYPE_Long: u32 = 5;
+const SPA_TYPE_Float: u32 = 6;
+const SPA_TYPE_Double: u32 = 7;
+const SPA_TYPE_String: u32 = 8;
+const SPA_TYPE_Bytes: u32 = 9;
+const SPA_TYPE_Rectangle: u32 = 10;
+const SPA_TYPE_Fraction: u32 = 11;
+const SPA_TYPE_Bitmap: u32 = 12;
+const SPA_TYPE_Array: u32 = 13;
+const SPA_TYPE_Struct: u32 = 14;
+const SPA_TYPE_Object: u32 = 15;
+const SPA_TYPE_OBJECT_Format: u32 = 0x40003;
+
+// SPA Pod builder helpers (8-byte aligned pod header: { size: u32, type: u32 })
+proc spa_pod_builder_align8(offset: u64) -> u64 {
+    return (offset + 7) - ((offset + 7) % 8);
+}
+
+proc spa_pod_builder_header(pod_size: u32, pod_type: u32) -> u64 {
+    return (pod_type: u64) * 4294967296 + (pod_size: u64);
+}
+
+proc spa_pod_builder_init(buf: ptr, cap: u64) -> ptr, u64, u64 {
+    return buf, cap, 0;
+}
+
+proc spa_pod_builder_can_write(cap: u64, offset: u64, needed: u64) -> bool {
+    return offset + needed <= cap;
+}
+
+proc spa_pod_builder_prop_size(value_bytes: u64) -> u64 {
+    return spa_pod_builder_align8(16 + value_bytes);
+}
+
+proc spa_pod_builder_object_header_size() -> u64 {
+    return 16;
+}

@@ -1,14 +1,63 @@
-// Vector and matrix helpers for Hashed CPU and SPIR-V shader code.
+// std.vec — Vectors & Matrices for CPU & SPIR-V (spec §13.9).
 
-proc make_vec2(x: float, y: float) -> tuple {
+proc Vec(T: type, N: u64) -> type {
+    // Inherits Stack, Call, Add, Sub, Mul, Eq
+    const ty = std.type.make_struct("Vec", (Stack, Call, Add, Sub, Mul, Eq));
+    std.type.attach_const(ty, "elem", T);
+    std.type.attach_const(ty, "len", N);
+    return ty;
+}
+
+proc Mat(T: type, R: u64, C: u64) -> type {
+    // Column-major matrix
+    const ty = std.type.make_struct("Mat", (Stack, Call, Add, Sub, Mul, Eq));
+    std.type.attach_const(ty, "elem", T);
+    std.type.attach_const(ty, "rows", R);
+    std.type.attach_const(ty, "cols", C);
+    return ty;
+}
+
+proc dot(a: Vec(Float, N), b: Vec(Float, N)) -> Float {
+    var acc = 0.0;
+    var i: u64 = 0;
+    loop {
+        if i >= N { break acc; };
+        acc = acc + a[i] * b[i];
+        i = i + 1;
+    }
+}
+
+proc cross(a: Vec(Float, 3), b: Vec(Float, 3)) -> Vec(Float, 3) {
+    return vec3(
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    );
+}
+
+proc length(v: Vec(Float, N)) -> Float {
+    return math_sqrt(dot(v, v));
+}
+
+proc normalize(v: Vec(Float, N)) -> Vec(Float, N) {
+    const l = length(v);
+    check l > 0.0;
+    return v * (1.0 / l);
+}
+
+proc identity(T: type, N: u64) -> Mat(T, N, N) {
+    return mat_identity(T, N);
+}
+
+proc make_vec2(x: f32, y: f32) -> tuple {
     return vec2(x, y);
 }
 
-proc make_vec3(x: float, y: float, z: float) -> tuple {
+proc make_vec3(x: f32, y: f32, z: f32) -> tuple {
     return vec3(x, y, z);
 }
 
-proc make_vec4(x: float, y: float, z: float, w: float) -> tuple {
+proc make_vec4(x: f32, y: f32, z: f32, w: f32) -> tuple {
     return vec4(x, y, z, w);
 }
 
@@ -29,14 +78,14 @@ proc identity_mat4() -> tuple {
     );
 }
 
-proc dot2(a: tuple, b: tuple) -> float {
+proc dot2(a: tuple, b: tuple) -> f32 {
     return a[0] * b[0] + a[1] * b[1];
 }
 
-proc dot3(a: tuple, b: tuple) -> float {
+proc dot3(a: tuple, b: tuple) -> f32 {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-proc dot4(a: tuple, b: tuple) -> float {
+proc dot4(a: tuple, b: tuple) -> f32 {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 }

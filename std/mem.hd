@@ -1,0 +1,68 @@
+// std.mem — Memory, Slices, and Allocators (spec §13.4).
+// Zero libc dependency: PageAllocator uses Linux mmap(2)/munmap(2) directly.
+
+const SYS_MMAP: u64 = 9;
+const SYS_MUNMAP: u64 = 11;
+
+const PROT_READ: u64 = 1;
+const PROT_WRITE: u64 = 2;
+const MAP_PRIVATE: u64 = 2;
+const MAP_ANONYMOUS: u64 = 32;
+
+// Abstract supertype: ::alloc(self, size: u64, align: u64) -> ptr, ::free(self, p: ptr, size: u64)
+const Allocator: type;
+
+proc page_allocator() -> PageAllocator {
+    return (kind = "page");
+}
+
+proc page_alloc(size: u64) -> ptr {
+    const p = syscall(SYS_MMAP, 0, size, PROT_READ + PROT_WRITE, MAP_PRIVATE + MAP_ANONYMOUS, -1, 0);
+    check p > 0;
+    return p;
+}
+
+proc page_free(p: ptr, size: u64) {
+    _ = syscall(SYS_MUNMAP, p, size);
+}
+
+proc arena_new(backing: Allocator) -> ArenaAllocator {
+    return (backing = backing, buf = 0, used = 0, cap = 0);
+}
+
+proc slice_from_raw(T: type, p: ptr, len: u64) -> T[] {
+    return (ptr = p, len = len);
+}
+
+proc copy(dst: ptr, src: ptr, len: u64) {
+    memcpy_raw(dst, src, len);
+}
+
+proc zero(dst: ptr, len: u64) {
+    var i: u64 = 0;
+    loop {
+        if i >= len { break; };
+        write_u8(dst + i, 0);
+        i = i + 1;
+    }
+}
+
+proc equal(a: ptr, b: ptr, len: u64) -> bool {
+    var i: u64 = 0;
+    loop {
+        if i >= len { break; };
+        if read_u8(a + i) != read_u8(b + i) {
+            return false;
+        };
+        i = i + 1;
+    };
+    return true;
+}
+
+proc read(T: type, p: ptr) -> T {
+    return mem_read(T, p);
+}
+
+proc write(T: type, p: ptr, val: T) {
+    mem_write(T, p, val);
+}

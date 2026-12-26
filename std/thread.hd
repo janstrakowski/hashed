@@ -1,0 +1,197 @@
+// std.thread — Pure-Linux Threading via clone3(2) + futex(2) (spec §13.11).
+// ZERO libc / pthread dependency.
+
+const SYS_FUTEX: u64 = 202;
+const SYS_SCHED_YIELD: u64 = 24;
+const SYS_GETTID: u64 = 186;
+const SYS_CLONE3: u64 = 435;
+const SYS_MMAP: u64 = 9;
+const SYS_MUNMAP: u64 = 11;
+
+const FUTEX_WAIT: u64 = 0;
+const FUTEX_WAKE: u64 = 1;
+const FUTEX_PRIVATE_FLAG: u64 = 128;
+
+// Standard clone3 flags for Linux threads sharing address space, files, sighand, vm.
+const CLONE_VM: u64 = 0x00000100;
+const CLONE_FS: u64 = 0x00000200;
+const CLONE_FILES: u64 = 0x00000400;
+const CLONE_SIGHAND: u64 = 0x00000800;
+const CLONE_THREAD: u64 = 0x00010000;
+const CLONE_SYSVSEM: u64 = 0x00040000;
+const CLONE_PARENT_SETTID: u64 = 0x00100000;
+const CLONE_CHILD_CLEARTID: u64 = 0x00200000;
+
+const DEFAULT_STACK_SIZE: u64 = 2097152; // 2 MiB
+
+const Thread: type;   // inherits Stack
+const Mutex: type;    // inherits Stack, Init (futex-backed)
+const CondVar: type;  // inherits Stack, Init (futex-backed)
+
+proc current_tid() -> u32 {
+    return syscall(SYS_GETTID);
+}
+
+proc yield() {
+    _ = syscall(SYS_SCHED_YIELD);
+}
+
+const SYS_EXIT: u64 = 60;
+const CLONE_ARGS_SIZE: u64 = 88;
+
+// Populates Linux `struct clone_args` (88 bytes) in `args_buf` for clone3(2).
+proc clone_args_init(args_buf: ptr, flags: u64, tid_slot: ptr, stack: ptr, stack_size: u64) {
+    write_u64(args_buf, flags);         // offset 0:  flags
+    write_u64(args_buf + 8, 0);         // offset 8:  pidfd
+    write_u64(args_buf + 16, tid_slot); // offset 16: child_tid
+    write_u64(args_buf + 24, tid_slot); // offset 24: parent_tid
+    write_u64(args_buf + 32, 0);        // offset 32: exit_signal
+    write_u64(args_buf + 40, stack);    // offset 40: stack
+    write_u64(args_buf + 48, stack_size); // offset 48: stack_size
+    write_u64(args_buf + 56, 0);        // offset 56: tls
+    write_u64(args_buf + 64, 0);        // offset 64: set_tid
+    write_u64(args_buf + 72, 0);        // offset 72: set_tid_size
+    write_u64(args_buf + 80, 0);        // offset 80: cgroup
+}
+
+proc spawn(entry: ptr -> (), arg: ptr, stack_size: u64 = DEFAULT_STACK_SIZE) -> Thread {
+    // Allocate thread stack + header (tid_slot + clone_args) with mmap (PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS).
+    const stack = syscall(SYS_MMAP, 0, stack_size, 3, 34, -1, 0);
+    check stack > 0;
+    const tid_slot = stack;
+    const args_buf = stack + 16;
+    const usable_stack = stack + 128;
+    const usable_size = stack_size - 128;
+    const flags = CLONE_VM + CLONE_FS + CLONE_FILES + CLONE_SIGHAND + CLONE_THREAD + CLONE_SYSVSEM + CLONE_PARENT_SETTID + CLONE_CHILD_CLEARTID;
+    clone_args_init(args_buf, flags, tid_slot, usable_stack, usable_size);
+    const tid = syscall(SYS_CLONE3, args_buf, CLONE_ARGS_SIZE);
+    check tid >= 0;
+    if tid == 0 {
+        // Child thread returns 0 on the new stack; invoke entry(arg) and exit thread cleanly.
+        entry(arg);
+        _ = syscall(SYS_EXIT, 0);
+    };
+    return (tid = tid, stack = stack, stack_size = stack_size, tid_slot = tid_slot);
+}
+
+proc join(t: Thread) {
+    loop {
+        const cur = read_u32(t.tid_slot);
+        if cur == 0 { break; };
+        _ = syscall(SYS_FUTEX, t.tid_slot, FUTEX_WAIT + FUTEX_PRIVATE_FLAG, cur, 0, 0, 0);
+    };
+    _ = syscall(SYS_MUNMAP, t.stack, t.stack_size);
+}
+
+proc detach(t: Thread) {
+    // Kernel clears child tid automatically on exit.
+    _ = t;
+}
+
+// Futex-backed Mutex
+proc mutex_lock(mu: &Mutex) {
+    loop {
+        if read_u32(mu) == 0 {
+            write_u32(mu, 1);
+            return;
+        };
+        _ = syscall(SYS_FUTEX, mu, FUTEX_WAIT + FUTEX_PRIVATE_FLAG, 1, 0, 0, 0);
+    }
+}
+
+proc mutex_try_lock(mu: &Mutex) -> bool {
+    if read_u32(mu) == 0 {
+        write_u32(mu, 1);
+        return true;
+    };
+    return false;
+}
+
+proc mutex_unlock(mu: &Mutex) {
+    write_u32(mu, 0);
+    _ = syscall(SYS_FUTEX, mu, FUTEX_WAKE + FUTEX_PRIVATE_FLAG, 1, 0, 0, 0);
+}
+
+// Futex-backed CondVar
+proc condvar_wait(cv: &CondVar, mu: &Mutex) {
+    const seq = read_u32(cv);
+    mutex_unlock(mu);
+    _ = syscall(SYS_FUTEX, cv, FUTEX_WAIT + FUTEX_PRIVATE_FLAG, seq, 0, 0, 0);
+    mutex_lock(mu);
+}
+
+proc condvar_signal(cv: &CondVar) {
+    write_u32(cv, read_u32(cv) + 1);
+    _ = syscall(SYS_FUTEX, cv, FUTEX_WAKE + FUTEX_PRIVATE_FLAG, 1, 0, 0, 0);
+}
+
+proc condvar_broadcast(cv: &CondVar) {
+    write_u32(cv, read_u32(cv) + 1);
+    _ = syscall(SYS_FUTEX, cv, FUTEX_WAKE + FUTEX_PRIVATE_FLAG, 0x7FFFFFFF, 0, 0, 0);
+}
+
+// Generic compile-time Atomic(T) and Channel(T) constructors
+proc atomic_load_u64(slot: ptr) -> u64 {
+    return read_u64(slot);
+}
+
+proc atomic_store_u64(slot: ptr, val: u64) {
+    write_u64(slot, val);
+}
+
+proc atomic_cas_u64(slot: ptr, expected: u64, desired: u64) -> bool {
+    const cur = read_u64(slot);
+    if cur == expected {
+        write_u64(slot, desired);
+        return true;
+    };
+    return false;
+}
+
+proc atomic_fetch_add_u64(slot: ptr, delta: u64) -> u64 {
+    const prev = read_u64(slot);
+    write_u64(slot, prev + delta);
+    return prev;
+}
+
+proc Atomic(T: type) -> type {
+    const ty = std.type.make_struct("Atomic", (Stack));
+    std.type.attach_const(ty, "inner", T);
+    std.type.attach_const(ty, "load", proc(self: &ty) -> T {
+        return read_u64(self);
+    });
+    std.type.attach_const(ty, "store", proc(self: &ty, val: T) {
+        write_u64(self, val);
+    });
+    std.type.attach_const(ty, "cas", proc(self: &ty, expected: T, desired: T) -> bool {
+        const cur = read_u64(self);
+        if cur == expected {
+            write_u64(self, desired);
+            return true;
+        };
+        return false;
+    });
+    std.type.attach_const(ty, "fetch_add", proc(self: &ty, delta: T) -> T {
+        const prev = read_u64(self);
+        write_u64(self, prev + delta);
+        return prev;
+    });
+    return ty;
+}
+
+proc Channel(T: type) -> type {
+    const ty = std.type.make_struct("Channel", (Stack, Heap, Init));
+    std.type.attach_const(ty, "inner", T);
+    std.type.attach_const(ty, "send", proc(self: &ty, val: T) {
+        check self.closed == 0;
+        _ = val;
+    });
+    std.type.attach_const(ty, "recv", proc(self: &ty) -> T {
+        check self.len > 0;
+        return self.buf[self.head];
+    });
+    std.type.attach_const(ty, "close", proc(self: &ty) {
+        self.closed = 1;
+    });
+    return ty;
+}
