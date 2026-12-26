@@ -592,10 +592,24 @@ const Lowerer = struct {
                 return val_r;
             },
             .binary => |b| {
-                const lr = try self.lowerExpr(b.left);
-                const rr = try self.lowerExpr(b.right);
+                var lr = try self.lowerExpr(b.left);
+                var rr = try self.lowerExpr(b.right);
                 const dst = self.allocReg();
-                const is_flt = self.types.isFloat(b.left.ty) or self.types.isFloat(b.right.ty);
+                const l_flt = self.types.isFloat(b.left.ty);
+                const r_flt = self.types.isFloat(b.right.ty);
+                const is_flt = l_flt or r_flt;
+                if (is_flt) {
+                    if (!l_flt) {
+                        const fr = self.allocReg();
+                        try self.emitOp(.{ .op = .host_call, .dst = fr, .a = lr, .aux = @intFromEnum(HostCallKind.i64_to_f64) });
+                        lr = fr;
+                    }
+                    if (!r_flt) {
+                        const fr = self.allocReg();
+                        try self.emitOp(.{ .op = .host_call, .dst = fr, .a = rr, .aux = @intFromEnum(HostCallKind.i64_to_f64) });
+                        rr = fr;
+                    }
+                }
                 const is_signed = self.types.isSInt(b.left.ty) or b.left.ty == self.types.t_int_lit;
                 const bits: u32 = self.types.bitWidth(expr.ty) orelse (self.types.bitWidth(b.left.ty) orelse 64);
                 const flags: u8 = (if (is_flt) FlagFloat else 0) | (if (is_signed) FlagSigned else 0);
