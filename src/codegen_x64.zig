@@ -1,8 +1,10 @@
 const std = @import("std");
 const ast = @import("ast.zig");
-const value = @import("value.zig");
-const eval = @import("eval.zig");
 const module = @import("module.zig");
+const types_mod = @import("types.zig");
+const sema_mod = @import("sema.zig");
+const vm_mod = @import("vm.zig");
+const sandbox = @import("sandbox.zig");
 
 const LOAD_ADDR: u64 = 0x400000;
 const ELF_HEADER_SIZE: u64 = 64;
@@ -16,6 +18,11 @@ const Patch = struct {
 
 const AddrPatch = struct {
     offset: usize, // offset of u64 immediate inside code buffer
+    rodata_offset: usize,
+};
+
+const PicRodataPatch = struct {
+    offset: usize, // offset of i32 disp32 inside code buffer (RIP = offset + 4)
     rodata_offset: usize,
 };
 
@@ -41,6 +48,7 @@ const Local = struct {
     is_string: bool = false,
     str_len_slot: i32 = 0,
     is_float: bool = false,
+    is_bool: bool = false,
     is_array: bool = false,
     arr_len: usize = 0,
     struct_fields: []const []const u8 = &.{},
@@ -55,6 +63,20 @@ const ProcDef = struct {
     body: *const ast.Expr,
     returns_float: bool = false,
 };
+
+fn isBoolCondExpr(self: *const Emitter, expr: *const ast.Expr) bool {
+    return switch (expr.*) {
+        .bool_lit, .logic_expr => true,
+        .ident => |name| if (self.findLocal(name)) |loc| loc.is_bool else false,
+        .unary => |u| u.op == .not,
+        .binary => |b| switch (b.op) {
+            .eq, .neq, .lt, .lte, .gt, .gte => true,
+            .@"and", .@"or", .xor => isBoolCondExpr(self, b.left) and isBoolCondExpr(self, b.right),
+            else => false,
+        },
+        else => false,
+    };
+}
 
 fn isFloatTypeName(name: ?[]const u8) bool {
     const n = name orelse return false;
@@ -105,17 +127,20 @@ pub const Emitter = struct {
     labels: std.ArrayListUnmanaged(Label) = .empty,
     rel32_patches: std.ArrayListUnmanaged(Patch) = .empty,
     addr_patches: std.ArrayListUnmanaged(AddrPatch) = .empty,
+    pic_rodata_patches: std.ArrayListUnmanaged(PicRodataPatch) = .empty,
     got_patches: std.ArrayListUnmanaged(GotPatch) = .empty,
     global_vars: std.ArrayListUnmanaged(GlobalVar) = .empty,
     global_patches: std.ArrayListUnmanaged(GlobalPatch) = .empty,
     needed_libs: std.ArrayListUnmanaged([]const u8) = .empty,
     uses_dynlib: bool = false,
+    needs_libc: bool = true,
+    runpath: ?[]const u8 = null,
     locals: std.ArrayListUnmanaged(Local) = .empty,
     loops: std.ArrayListUnmanaged(LoopCtx) = .empty,
     blocks: std.ArrayListUnmanaged(BlockCtx) = .empty,
     next_slot: i32 = 0,
     min_slot: i32 = 0,
-    comptime_values: *const std.AutoHashMapUnmanaged(*const ast.Expr, value.Value),
+    comptime_values: *const std.AutoHashMapUnmanaged(*const ast.Expr, vm_mod.RegVal),
     // Tracks whether the most recently emitted expression produced a string (len in rcx)
     last_is_string: bool = false,
     last_str_len_static: ?usize = null,
@@ -135,7 +160,7 @@ pub const Emitter = struct {
 
     pub fn init(
         allocator: std.mem.Allocator,
-        comptime_values: *const std.AutoHashMapUnmanaged(*const ast.Expr, value.Value),
+        comptime_values: *const std.AutoHashMapUnmanaged(*const ast.Expr, vm_mod.RegVal),
     ) Emitter {
         return .{
             .allocator = allocator,
@@ -334,21 +359,21 @@ pub const Emitter = struct {
         try self.emitBytes(&.{ 0x0F, 0x05 });
     }
 
-    fn emitValueLiteral(self: *Emitter, v: value.Value) !void {
+    fn emitValueLiteral(self: *Emitter, v: vm_mod.RegVal) !void {
         self.last_is_string = false;
         self.last_str_len_static = null;
         switch (v) {
             .unit => try self.emitBytes(&.{ 0x48, 0x31, 0xC0 }), // xor rax, rax
-            .int => |iv| try self.emitMovRaxImm64(@bitCast(@as(i64, @intCast(iv)))),
-            .bool => |bv| try self.emitMovRaxImm64(if (bv) 1 else 0),
-            .string => |s| {
+            .int_val => |iv| try self.emitMovRaxImm64(@bitCast(iv)),
+            .bool_val => |bv| try self.emitMovRaxImm64(if (bv) 1 else 0),
+            .string_val => |s| {
                 const off = try self.addRodata(s);
                 try self.emitLoadRodata(off);
                 try self.emitMovRegImm64(0xB9, @intCast(s.len)); // mov rcx, len
                 self.last_is_string = true;
                 self.last_str_len_static = s.len;
             },
-            .float => |fv| {
+            .float_val => |fv| {
                 const iv: i64 = @intFromFloat(fv);
                 try self.emitMovRaxImm64(@bitCast(iv));
             },
@@ -486,7 +511,7 @@ pub const Emitter = struct {
         // Spill register params (rdi, rsi, rdx, rcx, r8, r9) into local slots
         for (pd.params, 0..) |p, i| {
             const loc = try self.allocLocal(p.name, false);
-            if (isFloatTypeName(p.type_name)) {
+            if (isFloatTypeName(if (p.type_expr) |te| te.simpleName() else null)) {
                 self.locals.items[self.locals.items.len - 1].is_float = true;
             }
             switch (i) {
@@ -612,10 +637,23 @@ pub const Emitter = struct {
                     .expr => |inner| {
                         if (inner.* == .comptime_expr) {
                             if (self.comptime_values.get(inner)) |cv| {
-                                var aw: std.Io.Writer.Allocating = .init(self.allocator);
-                                defer aw.deinit();
-                                cv.format(&aw.writer) catch return error.OutOfMemory;
-                                try buf.appendSlice(self.allocator, aw.written());
+                                switch (cv) {
+                                    .string_val => |s| try buf.appendSlice(self.allocator, s),
+                                    .int_val => |iv| {
+                                        var aw: std.Io.Writer.Allocating = .init(self.allocator);
+                                        defer aw.deinit();
+                                        aw.writer.print("{d}", .{iv}) catch return error.OutOfMemory;
+                                        try buf.appendSlice(self.allocator, aw.written());
+                                    },
+                                    .float_val => |fv| {
+                                        var aw: std.Io.Writer.Allocating = .init(self.allocator);
+                                        defer aw.deinit();
+                                        aw.writer.print("{d}", .{fv}) catch return error.OutOfMemory;
+                                        try buf.appendSlice(self.allocator, aw.written());
+                                    },
+                                    .bool_val => |bv| try buf.appendSlice(self.allocator, if (bv) "true" else "false"),
+                                    else => {},
+                                }
                                 continue;
                             }
                         }
@@ -744,7 +782,6 @@ pub const Emitter = struct {
                 try self.emitU32(@bitCast(slot));
                 try self.emitBytes(&.{ 0x48, 0x31, 0xD2 });
             },
-            .index_expr => |ix| try self.emitIndexAccess(ix.target, ix.key),
             .proc_lit => |pl| {
                 const lbl = try self.newLabel();
                 const pd: ProcDef = .{
@@ -757,111 +794,99 @@ pub const Emitter = struct {
                 try self.emitProcBody(pd);
                 try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
             },
-            .const_decl => |d| {
-                if (d.value.* == .proc_lit) {
-                    const lbl = try self.newLabel();
-                    const ret_flt = d.value.proc_lit.returns.len == 1 and isFloatTypeName(d.value.proc_lit.returns[0].type_name);
-                    const pd: ProcDef = .{
-                        .name = d.name,
-                        .label = lbl,
-                        .params = d.value.proc_lit.params,
-                        .returns = d.value.proc_lit.returns,
-                        .body = d.value.proc_lit.body,
-                        .returns_float = ret_flt,
+            .decl => |d| {
+                if (d.targets.len == 1) {
+                    const name = d.targets[0].name orelse {
+                        if (d.value) |v| try self.emitExpr(v);
+                        return;
                     };
-                    try self.procs.append(self.allocator, pd);
-                    try self.emitProcBody(pd);
-                    var loc = try self.allocLocal(d.name, false);
-                    loc.is_proc = true;
-                    try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
-                    return;
-                }
-                try self.emitExpr(d.value);
-                const is_str = self.last_is_string;
-                const is_flt = self.last_is_float;
-                const is_arr = self.last_is_array;
-                const arr_len = self.last_arr_len;
-                const sf = self.last_struct_fields;
-                const loc = try self.allocLocal(d.name, is_str);
-                for (self.locals.items) |*l| {
-                    if (std.mem.eql(u8, l.name, d.name)) {
-                        l.is_float = is_flt;
-                        l.is_array = is_arr;
-                        l.arr_len = arr_len;
-                        l.struct_fields = sf;
+                    if (d.kind == .@"const" and d.value != null and d.value.?.* == .proc_lit) {
+                        const pl = d.value.?.proc_lit;
+                        const lbl = try self.newLabel();
+                        const ret_flt = pl.returns.len == 1 and isFloatTypeName(pl.returns[0].type_expr.simpleName());
+                        const pd: ProcDef = .{
+                            .name = name,
+                            .label = lbl,
+                            .params = pl.params,
+                            .returns = pl.returns,
+                            .body = pl.body,
+                            .returns_float = ret_flt,
+                        };
+                        try self.procs.append(self.allocator, pd);
+                        try self.emitProcBody(pd);
+                        var loc = try self.allocLocal(name, false);
+                        loc.is_proc = true;
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
+                        return;
                     }
-                }
-                try self.emitStoreSlot(loc.slot);
-                if (is_str) try self.emitStoreRcxSlot(loc.str_len_slot);
-                if (!self.in_proc) {
-                    const g_idx: u32 = @intCast(self.global_vars.items.len);
-                    try self.global_vars.append(self.allocator, .{ .name = d.name, .slot_idx = g_idx, .is_float = is_flt });
-                    try self.emitBytes(&.{ 0x49, 0xBB }); // mov r11, imm64
-                    const p_off = self.code.items.len;
-                    try self.emitBytes(&.{ 0, 0, 0, 0, 0, 0, 0, 0 });
-                    try self.global_patches.append(self.allocator, .{ .offset = p_off, .slot_idx = g_idx });
-                    try self.emitBytes(&.{ 0x49, 0x89, 0x03 }); // mov qword ptr [r11], rax
-                }
-            },
-            .multi_const_decl => |d| {
-                try self.emitExpr(d.value);
-                // rax points to tuple/struct buffer of 8-byte slots
-                try self.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
-                for (d.names, 0..) |name, i| {
-                    const loc = try self.allocLocal(name, false);
-                    // mov rax, [r11 + i*8]
-                    try self.emitBytes(&.{ 0x49, 0x8B, 0x83 });
-                    try self.emitU32(@intCast(i * 8));
+                    if (d.value) |v| {
+                        try self.emitExpr(v);
+                    } else {
+                        try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
+                    }
+                    const is_str = self.last_is_string;
+                    const is_flt = self.last_is_float;
+                    const is_bl = if (d.value) |v| isBoolCondExpr(self, v) else false;
+                    const is_arr = self.last_is_array;
+                    const arr_len = self.last_arr_len;
+                    const sf = self.last_struct_fields;
+                    const loc = try self.allocLocal(name, is_str);
+                    for (self.locals.items) |*l| {
+                        if (std.mem.eql(u8, l.name, name)) {
+                            l.is_float = is_flt;
+                            l.is_bool = is_bl;
+                            l.is_array = is_arr;
+                            l.arr_len = arr_len;
+                            l.struct_fields = sf;
+                        }
+                    }
                     try self.emitStoreSlot(loc.slot);
-                }
-            },
-            .var_decl => |d| {
-                if (d.value) |v| {
-                    try self.emitExpr(v);
+                    if (is_str) try self.emitStoreRcxSlot(loc.str_len_slot);
+                    if (d.kind == .@"const" and !self.in_proc) {
+                        const g_idx: u32 = @intCast(self.global_vars.items.len);
+                        try self.global_vars.append(self.allocator, .{ .name = name, .slot_idx = g_idx, .is_float = is_flt });
+                        try self.emitBytes(&.{ 0x49, 0xBB }); // mov r11, imm64
+                        const p_off = self.code.items.len;
+                        try self.emitBytes(&.{ 0, 0, 0, 0, 0, 0, 0, 0 });
+                        try self.global_patches.append(self.allocator, .{ .offset = p_off, .slot_idx = g_idx });
+                        try self.emitBytes(&.{ 0x49, 0x89, 0x03 }); // mov qword ptr [r11], rax
+                    }
                 } else {
-                    try self.emitBytes(&.{ 0x48, 0x31, 0xC0, 0x48, 0x31, 0xD2 });
-                }
-                const is_str = self.last_is_string;
-                const is_flt = self.last_is_float;
-                const is_arr = self.last_is_array;
-                const arr_len = self.last_arr_len;
-                const sf = self.last_struct_fields;
-                const loc = try self.allocLocal(d.name, is_str);
-                for (self.locals.items) |*l| {
-                    if (std.mem.eql(u8, l.name, d.name)) {
-                        l.is_float = is_flt;
-                        l.is_array = is_arr;
-                        l.arr_len = arr_len;
-                        l.struct_fields = sf;
+                    if (d.value) |v| try self.emitExpr(v);
+                    try self.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
+                    for (d.targets, 0..) |t, i| {
+                        const name = t.name orelse continue;
+                        const loc = try self.allocLocal(name, false);
+                        try self.emitBytes(&.{ 0x49, 0x8B, 0x83 });
+                        try self.emitU32(@intCast(i * 8));
+                        try self.emitStoreSlot(loc.slot);
                     }
-                }
-                try self.emitStoreSlot(loc.slot);
-                if (is_str) try self.emitStoreRcxSlot(loc.str_len_slot);
-            },
-            .multi_var_decl => |d| {
-                try self.emitExpr(d.value);
-                try self.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
-                for (d.names, 0..) |name, i| {
-                    const loc = try self.allocLocal(name, false);
-                    try self.emitBytes(&.{ 0x49, 0x8B, 0x83 });
-                    try self.emitU32(@intCast(i * 8));
-                    try self.emitStoreSlot(loc.slot);
                 }
             },
             .assign => |a| {
                 try self.emitExpr(a.value);
-                const loc = self.findLocal(a.name) orelse return error.UndefinedVariable;
-                try self.emitStoreSlot(loc.slot);
-                if (loc.is_string) try self.emitStoreRcxSlot(loc.str_len_slot);
-            },
-            .multi_assign => |a| {
-                try self.emitExpr(a.value);
-                try self.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
-                for (a.names, 0..) |name, i| {
-                    const loc = self.findLocal(name) orelse return error.UndefinedVariable;
-                    try self.emitBytes(&.{ 0x49, 0x8B, 0x83 });
-                    try self.emitU32(@intCast(i * 8));
-                    try self.emitStoreSlot(loc.slot);
+                if (a.targets.len == 1) {
+                    switch (a.targets[0]) {
+                        .drop => {},
+                        .expr => |te| if (te.* == .ident) {
+                            const loc = self.findLocal(te.ident) orelse return error.UndefinedVariable;
+                            try self.emitStoreSlot(loc.slot);
+                            if (loc.is_string) try self.emitStoreRcxSlot(loc.str_len_slot);
+                        },
+                    }
+                } else {
+                    try self.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
+                    for (a.targets, 0..) |t, i| {
+                        switch (t) {
+                            .drop => {},
+                            .expr => |te| if (te.* == .ident) {
+                                const loc = self.findLocal(te.ident) orelse return error.UndefinedVariable;
+                                try self.emitBytes(&.{ 0x49, 0x8B, 0x83 });
+                                try self.emitU32(@intCast(i * 8));
+                                try self.emitStoreSlot(loc.slot);
+                            },
+                        }
+                    }
                 }
             },
             .block => |items| {
@@ -1019,13 +1044,45 @@ pub const Emitter = struct {
                 try self.emitBytes(&.{ 0x48, 0x31, 0xC0 });
                 try self.emitMovRegImm64(0xBA, 1); // rdx = 1 (fail)
             },
+            .assert_expr => |ae| {
+                const ok_lbl = try self.newLabel();
+                try self.emitExpr(ae.cond);
+                try self.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
+                try self.emitBytes(&.{ 0x0F, 0x85 }); // jnz ok_lbl
+                try self.emitRel32Patch(ok_lbl);
+                // exit_group(1)
+                try self.emitMovRegImm64(0xB8, 231);
+                try self.emitMovRegImm64(0xBF, 1);
+                try self.emitBytes(&.{ 0x0F, 0x05 });
+                self.bindLabel(ok_lbl);
+            },
+            .panic_expr => {
+                // exit_group(1)
+                try self.emitMovRegImm64(0xB8, 231);
+                try self.emitMovRegImm64(0xBF, 1);
+                try self.emitBytes(&.{ 0x0F, 0x05 });
+            },
+            .cast_expr => |ce| try self.emitExpr(ce.expr),
+            .assoc_access => |aa| try self.emitExpr(aa.target),
             .if_expr => |ie| {
                 const else_lbl = try self.newLabel();
                 const end_lbl = try self.newLabel();
                 try self.emitExpr(ie.cond);
-                try self.emitBytes(&.{ 0x48, 0x85, 0xD2 }); // test rdx, rdx
-                try self.emitBytes(&.{ 0x0F, 0x85 }); // jnz else_lbl (on failure)
-                try self.emitRel32Patch(else_lbl);
+                const is_cond = isBoolCondExpr(self, ie.cond);
+                if (is_cond) {
+                    // Spec §8.2 rule 4: Cond condition propagates failure (`rdx != 0`)
+                    // past the `if`, and branches on boolean truthiness (`rax != 0`).
+                    try self.emitBytes(&.{ 0x48, 0x85, 0xD2 }); // test rdx, rdx
+                    try self.emitBytes(&.{ 0x0F, 0x85 }); // jnz end_lbl (propagate failure)
+                    try self.emitRel32Patch(end_lbl);
+                    try self.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
+                    try self.emitBytes(&.{ 0x0F, 0x84 }); // jz else_lbl
+                    try self.emitRel32Patch(else_lbl);
+                } else {
+                    try self.emitBytes(&.{ 0x48, 0x85, 0xD2 }); // test rdx, rdx
+                    try self.emitBytes(&.{ 0x0F, 0x85 }); // jnz else_lbl (on failure)
+                    try self.emitRel32Patch(else_lbl);
+                }
                 try self.emitExpr(ie.then_branch);
                 try self.emit(0xE9); // jmp end_lbl
                 try self.emitRel32Patch(end_lbl);
@@ -1668,7 +1725,7 @@ pub const Emitter = struct {
                         const n = @min(c.args.len, 6);
                         for (0..n) |i| {
                             try self.emitExpr(c.args[i].value);
-                            if (i < pd.params.len and isFloatTypeName(pd.params[i].type_name) and !self.last_is_float) {
+                            if (i < pd.params.len and isFloatTypeName(if (pd.params[i].type_expr) |te| te.simpleName() else null) and !self.last_is_float) {
                                 try self.emitBytes(&.{ 0xF2, 0x48, 0x0F, 0x2A, 0xC0 }); // cvtsi2sd xmm0, rax
                                 try self.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x7E, 0xC0 }); // movq rax, xmm0
                             }
@@ -1725,48 +1782,76 @@ pub const Emitter = struct {
         const num_phdrs: u64 = 4; // PT_PHDR, PT_INTERP, PT_LOAD(RX), PT_LOAD(RW), wait -> 5? Let's use 4: PT_INTERP, PT_LOAD(RX), PT_LOAD(RW), PT_DYNAMIC
         const dyn_code_off: u64 = ELF_HEADER_SIZE + num_phdrs * PHDR_SIZE; // 64 + 224 = 288
 
-        // Build .dynstr: \x00 + libc.so.6 + needed_libs + dlopen + dlsym + dlclose + calloc
+        // Build .dynstr: \x00 + [libc.so.6] + needed_libs + [runpath] + [dlopen, dlsym, dlclose, calloc]
+        const with_libc = self.uses_dynlib or self.needs_libc;
         var dynstr: std.ArrayListUnmanaged(u8) = .empty;
         try dynstr.append(self.allocator, 0);
-        const libc_name_off: u32 = @intCast(dynstr.items.len);
-        try dynstr.appendSlice(self.allocator, "libc.so.6\x00");
-        var lib_name_offs = try self.allocator.alloc(u32, self.needed_libs.items.len);
-        for (self.needed_libs.items, 0..) |lib, i| {
-            lib_name_offs[i] = @intCast(dynstr.items.len);
+        var libc_name_off: u32 = 0;
+        if (with_libc) {
+            libc_name_off = @intCast(dynstr.items.len);
+            try dynstr.appendSlice(self.allocator, "libc.so.6\x00");
+        }
+        var lib_name_offs: std.ArrayListUnmanaged(u32) = .empty;
+        var seen_libs: std.ArrayListUnmanaged([]const u8) = .empty;
+        for (self.needed_libs.items) |lib| {
+            if (with_libc and std.mem.eql(u8, lib, "libc.so.6")) continue;
+            var dup = false;
+            for (seen_libs.items) |s| {
+                if (std.mem.eql(u8, s, lib)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (dup) continue;
+            try seen_libs.append(self.allocator, lib);
+            try lib_name_offs.append(self.allocator, @intCast(dynstr.items.len));
             try dynstr.appendSlice(self.allocator, lib);
             try dynstr.append(self.allocator, 0);
         }
-        const imp_names = [_][]const u8{ "dlopen", "dlsym", "dlclose", "calloc" };
-        var imp_name_offs: [imp_names.len]u32 = undefined;
-        for (imp_names, 0..) |sn, i| {
-            imp_name_offs[i] = @intCast(dynstr.items.len);
-            try dynstr.appendSlice(self.allocator, sn);
+        var runpath_name_off: ?u32 = null;
+        if (self.runpath) |rp| {
+            runpath_name_off = @intCast(dynstr.items.len);
+            try dynstr.appendSlice(self.allocator, rp);
             try dynstr.append(self.allocator, 0);
         }
+        const imp_names = [_][]const u8{ "dlopen", "dlsym", "dlclose", "calloc" };
+        const n_imports: usize = if (with_libc) imp_names.len else 0;
+        var imp_name_offs: [imp_names.len]u32 = .{ 0, 0, 0, 0 };
+        if (with_libc) {
+            for (imp_names, 0..) |sn, i| {
+                imp_name_offs[i] = @intCast(dynstr.items.len);
+                try dynstr.appendSlice(self.allocator, sn);
+                try dynstr.append(self.allocator, 0);
+            }
+        }
 
-        // Build .dynsym (null + 4 imported global funcs)
-        const nsyms: u32 = 1 + imp_names.len;
+        // Build .dynsym (null + imported global funcs)
+        const nsyms: u32 = @intCast(1 + n_imports);
         var dynsym: std.ArrayListUnmanaged(u8) = .empty;
         try dynsym.appendNTimes(self.allocator, 0, 24);
-        for (imp_name_offs) |no| {
-            try appendU32(&dynsym, self.allocator, no);
-            try dynsym.append(self.allocator, 0x12); // STB_GLOBAL | STT_FUNC
-            try dynsym.append(self.allocator, 0);
-            try appendU16(&dynsym, self.allocator, 0); // SHN_UNDEF
-            try appendU64(&dynsym, self.allocator, 0);
-            try appendU64(&dynsym, self.allocator, 0);
+        if (with_libc) {
+            for (imp_name_offs) |no| {
+                try appendU32(&dynsym, self.allocator, no);
+                try dynsym.append(self.allocator, 0x12); // STB_GLOBAL | STT_FUNC
+                try dynsym.append(self.allocator, 0);
+                try appendU16(&dynsym, self.allocator, 0); // SHN_UNDEF
+                try appendU64(&dynsym, self.allocator, 0);
+                try appendU64(&dynsym, self.allocator, 0);
+            }
         }
 
         // Build minimal SysV DT_HASH (nbucket=1, nchain=nsyms)
         var hash_sec: std.ArrayListUnmanaged(u8) = .empty;
         try appendU32(&hash_sec, self.allocator, 1);
         try appendU32(&hash_sec, self.allocator, nsyms);
-        try appendU32(&hash_sec, self.allocator, 1); // bucket[0] -> sym 1
+        try appendU32(&hash_sec, self.allocator, if (n_imports > 0) 1 else 0); // bucket[0]
         try appendU32(&hash_sec, self.allocator, 0); // chain[0]
-        for (1..imp_names.len) |i| {
-            try appendU32(&hash_sec, self.allocator, @intCast(i + 1));
+        if (n_imports > 0) {
+            for (1..n_imports) |i| {
+                try appendU32(&hash_sec, self.allocator, @intCast(i + 1));
+            }
+            try appendU32(&hash_sec, self.allocator, 0); // chain[last]
         }
-        try appendU32(&hash_sec, self.allocator, 0); // chain[last]
 
         // RX segment layout (starting at file offset 0, vaddr LOAD_ADDR)
         const text_off: u64 = dyn_code_off;
@@ -1785,7 +1870,7 @@ pub const Emitter = struct {
         const hash_vaddr: u64 = LOAD_ADDR + hash_off;
         const rela_off: u64 = std.mem.alignForward(u64, hash_off + hash_sec.items.len, 8);
         const rela_vaddr: u64 = LOAD_ADDR + rela_off;
-        const rela_size: u64 = imp_names.len * 24;
+        const rela_size: u64 = n_imports * 24;
         const rx_size: u64 = rela_off + rela_size;
 
         // RW segment layout (page-aligned vaddr after RX)
@@ -1793,27 +1878,35 @@ pub const Emitter = struct {
         const rw_vaddr: u64 = LOAD_ADDR + rw_file_off;
         const got_off_in_rw: u64 = 0;
         const got_vaddr: u64 = rw_vaddr + got_off_in_rw;
-        const got_size: u64 = imp_names.len * 8;
+        const got_size: u64 = n_imports * 8;
         const dynamic_off_in_rw: u64 = std.mem.alignForward(u64, got_size, 8);
         const dynamic_file_off: u64 = rw_file_off + dynamic_off_in_rw;
         const dynamic_vaddr: u64 = rw_vaddr + dynamic_off_in_rw;
 
         // Build .rela.dyn (R_X86_64_GLOB_DAT = 6) targeting GOT slots
         var rela: std.ArrayListUnmanaged(u8) = .empty;
-        for (0..imp_names.len) |i| {
-            const sym_idx: u64 = @intCast(i + 1);
-            try appendU64(&rela, self.allocator, got_vaddr + @as(u64, @intCast(i * 8))); // r_offset
-            try appendU64(&rela, self.allocator, (sym_idx << 32) | 6); // R_X86_64_GLOB_DAT
-            try appendU64(&rela, self.allocator, 0); // r_addend
+        if (with_libc) {
+            for (0..n_imports) |i| {
+                const sym_idx: u64 = @intCast(i + 1);
+                try appendU64(&rela, self.allocator, got_vaddr + @as(u64, @intCast(i * 8))); // r_offset
+                try appendU64(&rela, self.allocator, (sym_idx << 32) | 6); // R_X86_64_GLOB_DAT
+                try appendU64(&rela, self.allocator, 0); // r_addend
+            }
         }
 
         // Build .dynamic entries
         var dynamic: std.ArrayListUnmanaged(u8) = .empty;
-        try appendU64(&dynamic, self.allocator, 1); // DT_NEEDED
-        try appendU64(&dynamic, self.allocator, libc_name_off);
-        for (lib_name_offs) |lo| {
+        if (with_libc) {
+            try appendU64(&dynamic, self.allocator, 1); // DT_NEEDED
+            try appendU64(&dynamic, self.allocator, libc_name_off);
+        }
+        for (lib_name_offs.items) |lo| {
             try appendU64(&dynamic, self.allocator, 1); // DT_NEEDED
             try appendU64(&dynamic, self.allocator, lo);
+        }
+        if (runpath_name_off) |rpo| {
+            try appendU64(&dynamic, self.allocator, 29); // DT_RUNPATH
+            try appendU64(&dynamic, self.allocator, rpo);
         }
         try appendU64(&dynamic, self.allocator, 4); // DT_HASH
         try appendU64(&dynamic, self.allocator, hash_vaddr);
@@ -1849,6 +1942,12 @@ pub const Emitter = struct {
         // Patch rodata addresses
         for (self.addr_patches.items) |p| {
             std.mem.writeInt(u64, self.code.items[p.offset..][0..8], rodata_vaddr + p.rodata_offset, .little);
+        }
+        // Patch RIP-relative rodata addresses
+        for (self.pic_rodata_patches.items) |p| {
+            const target: i64 = @intCast(self.code.items.len + p.rodata_offset);
+            const rip: i64 = @intCast(p.offset + 4);
+            std.mem.writeInt(i32, self.code.items[p.offset..][0..4], @intCast(target - rip), .little);
         }
         // Patch GOT slot addresses
         for (self.got_patches.items) |p| {
@@ -1919,6 +2018,13 @@ pub const Emitter = struct {
         for (self.addr_patches.items) |p| {
             const addr: u64 = rodata_vaddr + p.rodata_offset;
             std.mem.writeInt(u64, self.code.items[p.offset..][0..8], addr, .little);
+        }
+
+        // Patch RIP-relative rodata addresses
+        for (self.pic_rodata_patches.items) |p| {
+            const target: i64 = @intCast(self.code.items.len + p.rodata_offset);
+            const rip: i64 = @intCast(p.offset + 4);
+            std.mem.writeInt(i32, self.code.items[p.offset..][0..4], @intCast(target - rip), .little);
         }
 
         // Ensure _start symbol is present
@@ -2262,27 +2368,74 @@ fn emitModuleRecursive(emitter: *Emitter, allocator: std.mem.Allocator, mod: *co
     }
 }
 
+pub const NativeLinkOptions = struct {
+    is_static: bool = true,
+    nostdlib: bool = false,
+    runpath: ?[]const u8 = null,
+    needed_libs: []const []const u8 = &.{},
+};
+
 pub fn compileModuleToElf64(
     allocator: std.mem.Allocator,
     mod: *const module.Module,
     stdout: *std.Io.Writer,
     stderr: *std.Io.Writer,
+    io: ?std.Io,
 ) ![]u8 {
-    // 1. Run global build { ... } blocks and `!` comptime pass first
-    var ev = eval.Evaluator.init(allocator, stdout, stderr);
-    try mod.runBuilds(&ev);
+    return compileModuleToElf64WithOptions(allocator, mod, stdout, stderr, io, .path_mode, .{ .is_static = true });
+}
 
-    const root_ct_env = try ev.allocEnv(null);
-    try eval.Evaluator.initGlobals(root_ct_env);
+pub fn compileModuleToElf64WithPolicy(
+    allocator: std.mem.Allocator,
+    mod: *const module.Module,
+    stdout: *std.Io.Writer,
+    stderr: *std.Io.Writer,
+    io: ?std.Io,
+    policy: sandbox.CapabilityPolicy,
+) ![]u8 {
+    return compileModuleToElf64WithOptions(allocator, mod, stdout, stderr, io, policy, .{ .is_static = true });
+}
+
+pub fn compileModuleToElf64WithOptions(
+    allocator: std.mem.Allocator,
+    mod: *const module.Module,
+    stdout: *std.Io.Writer,
+    stderr: *std.Io.Writer,
+    io: ?std.Io,
+    policy: sandbox.CapabilityPolicy,
+    link_opts: NativeLinkOptions,
+) ![]u8 {
+    // 1. Run global build { ... } blocks and `!` comptime pass on the Hashed VM (spec §2.1, §9).
+    var ts = try types_mod.TypeStore.init(allocator);
+    defer ts.deinit();
+    var vm = vm_mod.Vm.init(allocator, &ts, policy);
+    defer vm.deinit();
+    vm.io = io;
+    vm.stdout = stdout;
+    vm.stderr = stderr;
+    try mod.runBuildsVm(allocator, &ts, &vm);
+    if (io) |live_io| {
+        const mut_mod: *module.Module = @constCast(mod);
+        try mut_mod.applyRegisteredModules(live_io, allocator, &vm);
+    }
+
+    var comptime_values: std.AutoHashMapUnmanaged(*const ast.Expr, vm_mod.RegVal) = .empty;
+    var ct_bindings: std.ArrayListUnmanaged(*const ast.Expr) = .empty;
     if (mod.program) |prog| {
         for (prog.exprs) |expr| {
-            try ev.runComptimePass(expr, root_ct_env);
+            try collectComptimeExprsVm(allocator, &ts, &vm, expr, &ct_bindings, &comptime_values);
         }
     }
 
     // 2. Emit x86_64 code
-    var emitter = Emitter.init(allocator, &ev.comptime_values);
+    var emitter = Emitter.init(allocator, &comptime_values);
     emitter.source_name = mod.path;
+    emitter.needs_libc = false;
+    const is_nostdlib = link_opts.nostdlib or (if (mod.program) |p| p.nostdlib else false);
+    if (!link_opts.is_static and !is_nostdlib) {
+        try emitter.needed_libs.append(allocator, "libhashed_std.so");
+        emitter.runpath = link_opts.runpath;
+    }
     // Function prologue: push rbp; mov rbp, rsp; sub rsp, <patched frame size>
     try emitter.emitBytes(&.{ 0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC });
     const main_frame_patch_off = emitter.code.items.len;
@@ -2301,6 +2454,1504 @@ pub fn compileModuleToElf64(
     // Exit cleanly with status 0
     try emitter.emitExit(0);
     return try emitter.finalizeElf64();
+}
+
+const bc = @import("bytecode.zig");
+const elf_sections = @import("elf_sections.zig");
+
+fn collectComptimeExprsVm(
+    allocator: std.mem.Allocator,
+    ts: *types_mod.TypeStore,
+    vm: *vm_mod.Vm,
+    expr: *const ast.Expr,
+    ct_stmts: *std.ArrayListUnmanaged(*const ast.Expr),
+    results: *std.AutoHashMapUnmanaged(*const ast.Expr, vm_mod.RegVal),
+) !void {
+    switch (expr.*) {
+        .comptime_expr => |inner| {
+            var prog_exprs: std.ArrayListUnmanaged(*ast.Expr) = .empty;
+            for (ct_stmts.items) |prev| try prog_exprs.append(allocator, @constCast(prev));
+            try prog_exprs.append(allocator, inner);
+            const prog: ast.Program = .{ .nostdlib = true, .build_blocks = &.{}, .exprs = prog_exprs.items };
+            var sema = sema_mod.Sema.init(allocator, ts) catch return;
+            const typed = sema.analyzeProgram(prog) catch return;
+            const bc_mod = bc.lowerToBytecode(allocator, ts, typed) catch return;
+            const val = vm.runEntry(bc_mod) catch return;
+            try results.put(allocator, expr, val);
+            if (inner.* == .decl) {
+                try ct_stmts.append(allocator, inner);
+            }
+        },
+        .block => |items| {
+            const saved_len = ct_stmts.items.len;
+            defer ct_stmts.shrinkRetainingCapacity(saved_len);
+            for (items) |it| try collectComptimeExprsVm(allocator, ts, vm, it, ct_stmts, results);
+        },
+        .string => |parts| {
+            for (parts) |p| switch (p) {
+                .expr => |e| try collectComptimeExprsVm(allocator, ts, vm, e, ct_stmts, results),
+                .text => {},
+            };
+        },
+        .decl => |d| if (d.value) |v| try collectComptimeExprsVm(allocator, ts, vm, v, ct_stmts, results),
+        .assign => |a| try collectComptimeExprsVm(allocator, ts, vm, a.value, ct_stmts, results),
+        .call => |c| {
+            try collectComptimeExprsVm(allocator, ts, vm, c.callee, ct_stmts, results);
+            for (c.args) |a| try collectComptimeExprsVm(allocator, ts, vm, a.value, ct_stmts, results);
+        },
+        .if_expr => |ie| {
+            try collectComptimeExprsVm(allocator, ts, vm, ie.cond, ct_stmts, results);
+            try collectComptimeExprsVm(allocator, ts, vm, ie.then_branch, ct_stmts, results);
+            if (ie.else_branch) |eb| try collectComptimeExprsVm(allocator, ts, vm, eb, ct_stmts, results);
+        },
+        .loop_expr => |b| try collectComptimeExprsVm(allocator, ts, vm, b, ct_stmts, results),
+        .proc_lit => |pl| try collectComptimeExprsVm(allocator, ts, vm, pl.body, ct_stmts, results),
+        .binary => |b| {
+            try collectComptimeExprsVm(allocator, ts, vm, b.left, ct_stmts, results);
+            try collectComptimeExprsVm(allocator, ts, vm, b.right, ct_stmts, results);
+        },
+        .unary => |u| try collectComptimeExprsVm(allocator, ts, vm, u.operand, ct_stmts, results),
+        else => {},
+    }
+}
+
+/// Lowers a Hashed Bytecode module (`bc.BcModule`) directly to a standalone Linux x86_64 ELF64 binary.
+/// ABI convention:
+///   - `rax` = primary return / accumulator value
+///   - `rdx` = 1-bit valueless failure flag (`0` = Ok, `1` = Fail)
+///   - `r15` = indirect write-protection trap flag check register
+pub fn compileBytecodeToElf64(allocator: std.mem.Allocator, mod: bc.BcModule) ![]u8 {
+    return compileBytecodeToElf64WithOptions(allocator, mod, .{ .is_static = true });
+}
+
+pub fn compileBytecodeToElf64WithOptions(
+    allocator: std.mem.Allocator,
+    mod: bc.BcModule,
+    link_opts: NativeLinkOptions,
+) ![]u8 {
+    var emitter = Emitter.init(allocator, &.{});
+    emitter.source_name = "bytecode.hbc";
+    emitter.needs_libc = false;
+    if (!link_opts.is_static and !link_opts.nostdlib) {
+        try emitter.needed_libs.append(allocator, "libhashed_std.so");
+        emitter.runpath = link_opts.runpath;
+    }
+    for (link_opts.needed_libs) |lib| {
+        try emitter.needed_libs.append(allocator, lib);
+    }
+
+    // Allocate labels for every procedure in the bytecode module.
+    const proc_labels = try allocator.alloc(usize, mod.procs.len);
+    for (0..mod.procs.len) |i| {
+        proc_labels[i] = try emitter.newLabel();
+    }
+
+    const sigsegv_lbl = try emitter.newLabel();
+    const sigret_lbl = try emitter.newLabel();
+
+    // Entry trampoline: install SIGSEGV handler for .rodata const-write traps (spec §7.4).
+    try emitter.emitBytes(&.{ 0x55, 0x48, 0x89, 0xE5 }); // push rbp; mov rbp, rsp
+    try emitter.emitBytes(&.{ 0x48, 0x83, 0xEC, 0x20 }); // sub rsp, 32 (struct sigaction)
+    try emitter.emitBytes(&.{ 0x48, 0x8D, 0x05 }); // lea rax, [rip + sigsegv_lbl]
+    try emitter.emitRel32Patch(sigsegv_lbl);
+    try emitter.emitBytes(&.{ 0x48, 0x89, 0x04, 0x24 }); // mov [rsp], rax (sa_handler)
+    try emitter.emitMovRegImm64(0xB8, 0x04000000); // SA_RESTORER
+    try emitter.emitBytes(&.{ 0x48, 0x89, 0x44, 0x24, 0x08 }); // mov [rsp+8], rax (sa_flags)
+    try emitter.emitBytes(&.{ 0x48, 0x8D, 0x05 }); // lea rax, [rip + sigret_lbl]
+    try emitter.emitRel32Patch(sigret_lbl);
+    try emitter.emitBytes(&.{ 0x48, 0x89, 0x44, 0x24, 0x10 }); // mov [rsp+16], rax (sa_restorer)
+    try emitter.emitBytes(&.{ 0x48, 0xC7, 0x44, 0x24, 0x18, 0, 0, 0, 0 }); // sa_mask = 0
+    try emitter.emitMovRegImm64(0xB8, 13); // SYS_RT_SIGACTION
+    try emitter.emitMovRegImm64(0xBF, 11); // SIGSEGV
+    try emitter.emitBytes(&.{ 0x48, 0x89, 0xE6 }); // mov rsi, rsp
+    try emitter.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+    try emitter.emitBytes(&.{ 0x49, 0xC7, 0xC2, 8, 0, 0, 0 }); // mov r10, 8 (sizeof(sigset_t))
+    try emitter.emitBytes(&.{ 0x0F, 0x05 }); // syscall
+    try emitter.emitBytes(&.{ 0x48, 0x83, 0xC4, 0x20 }); // add rsp, 32
+
+    try emitter.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx (FF = 0)
+    if (mod.entry_proc_id < mod.procs.len) {
+        try emitter.emit(0xE8); // call rel32 entry_proc
+        try emitter.emitRel32Patch(proc_labels[mod.entry_proc_id]);
+    }
+    try emitter.emitExit(0);
+
+    // rt_sigreturn trampoline
+    emitter.bindLabel(sigret_lbl);
+    try emitter.emitMovRegImm64(0xB8, 15); // SYS_RT_SIGRETURN
+    try emitter.emitBytes(&.{ 0x0F, 0x05 }); // syscall
+
+    // SIGSEGV handler: print "panic: write to const memory\n" and exit(139).
+    emitter.bindLabel(sigsegv_lbl);
+    const smsg = "panic: write to const memory\n";
+    const smsg_off = try emitter.addRodata(smsg);
+    try emitter.emitMovRegImm64(0xB8, 1); // SYS_WRITE
+    try emitter.emitMovRegImm64(0xBF, 2); // STDERR
+    try emitPicLeaRsi(&emitter, allocator, smsg_off);
+    try emitter.emitMovRegImm64(0xBA, smsg.len);
+    try emitter.emitBytes(&.{ 0x0F, 0x05 }); // syscall
+    try emitter.emitExit(139);
+
+    // Emit runtime decimal integer printing helper (zero libc).
+    try emitter.emitPrintIntHelper();
+
+    // Runtime panic stub: write(2, msg, len); exit_group(1).
+    const panic_lbl = try emitter.newLabel();
+    emitter.bindLabel(panic_lbl);
+    const pmsg = "panic: runtime trap or unhandled failure\n";
+    const pmsg_off = try emitter.addRodata(pmsg);
+    try emitter.emitMovRegImm64(0xB8, 1); // SYS_WRITE
+    try emitter.emitMovRegImm64(0xBF, 2); // STDERR
+    try emitPicLeaRsi(&emitter, allocator, pmsg_off);
+    try emitter.emitMovRegImm64(0xBA, pmsg.len);
+    try emitter.emitBytes(&.{ 0x0F, 0x05 }); // syscall
+    try emitter.emitExit(1);
+
+    try compileBytecodeProcs(allocator, mod, &emitter, proc_labels, null, null, sigsegv_lbl, panic_lbl);
+    return try emitter.finalizeElf64();
+}
+
+fn emitPicLeaReg(emitter: *Emitter, allocator: std.mem.Allocator, modrm: u8, rodata_off: usize) !void {
+    try emitter.emitBytes(&.{ 0x48, 0x8D, modrm }); // lea reg, [rip + disp32]
+    const patch_off = emitter.code.items.len;
+    try emitter.emitU32(0);
+    try emitter.pic_rodata_patches.append(allocator, .{ .offset = patch_off, .rodata_offset = rodata_off });
+}
+
+fn emitPicLeaRsi(emitter: *Emitter, allocator: std.mem.Allocator, rodata_off: usize) !void {
+    try emitPicLeaReg(emitter, allocator, 0x35, rodata_off); // lea rsi, [rip + disp32]
+}
+
+fn compileBytecodeProcs(
+    allocator: std.mem.Allocator,
+    mod: bc.BcModule,
+    emitter: *Emitter,
+    proc_labels: []const usize,
+    proc_offsets: ?[]usize,
+    proc_sizes: ?[]usize,
+    sigsegv_lbl: usize,
+    panic_lbl: usize,
+) !void {
+    for (mod.procs, 0..) |p, pi| {
+        const start_off = emitter.code.items.len;
+        if (proc_offsets) |po| po[pi] = start_off;
+        emitter.bindLabel(proc_labels[pi]);
+        const ro_base_slot: i32 = -@as(i32, @intCast((@as(u32, @max(p.reg_count, 1)) + 1) * 8));
+        const frame_bytes: u32 = std.mem.alignForward(u32, (@as(u32, @max(p.reg_count, 1)) * 2) * 8 + 32, 16);
+        try emitter.emitBytes(&.{ 0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC });
+        try emitter.emitU32(frame_bytes);
+
+        // Spill incoming params (rdi, rsi, rcx, r8) into r0..r3 frame slots.
+        for (0..@min(p.param_count, 4)) |pi_arg| {
+            const p_off: i32 = -@as(i32, @intCast((@as(u32, @intCast(pi_arg)) + 1) * 8));
+            switch (pi_arg) {
+                0 => try emitter.emitBytes(&.{ 0x48, 0x89, 0xBD }), // mov [rbp+off], rdi
+                1 => try emitter.emitBytes(&.{ 0x48, 0x89, 0xB5 }), // mov [rbp+off], rsi
+                2 => try emitter.emitBytes(&.{ 0x48, 0x89, 0x8D }), // mov [rbp+off], rcx
+                3 => try emitter.emitBytes(&.{ 0x4C, 0x89, 0x85 }), // mov [rbp+off], r8
+                else => unreachable,
+            }
+            try emitter.emitU32(@bitCast(p_off));
+        }
+        // Clear all RO flag slots at proc entry so uninitialized stack never falsely traps.
+        const rcount: u32 = @max(p.reg_count, 1);
+        try emitter.emitBytes(&.{ 0x48, 0x31, 0xC0 }); // xor rax, rax
+        try emitter.emitBytes(&.{ 0x4C, 0x8D, 0x9D }); // lea r11, [rbp + ro_base_slot]
+        try emitter.emitU32(@bitCast(ro_base_slot));
+        try emitter.emitBytes(&.{ 0x49, 0xC7, 0xC2 }); // mov r10, rcount
+        try emitter.emitU32(rcount);
+        try emitter.emitBytes(&.{ 0x49, 0x89, 0x03 }); // mov [r11], rax
+        try emitter.emitBytes(&.{ 0x49, 0x83, 0xEB, 0x08 }); // sub r11, 8
+        try emitter.emitBytes(&.{ 0x49, 0xFF, 0xCA }); // dec r10
+        try emitter.emitBytes(&.{ 0x75, 0xF4 }); // jnz -12
+
+        const inst_labels = try allocator.alloc(usize, p.code.len + 1);
+        for (0..inst_labels.len) |li| inst_labels[li] = try emitter.newLabel();
+
+        for (p.code, 0..) |inst, ii| {
+            emitter.bindLabel(inst_labels[ii]);
+            const dst_off: i32 = -@as(i32, @intCast((@as(u32, inst.dst) + 1) * 8));
+            const a_off: i32 = -@as(i32, @intCast((@as(u32, inst.a) + 1) * 8));
+            const b_off: i32 = -@as(i32, @intCast((@as(u32, inst.b) + 1) * 8));
+            const dst_ro_off: i32 = ro_base_slot - @as(i32, @intCast(@as(u32, inst.dst) * 8));
+            const a_ro_off: i32 = ro_base_slot - @as(i32, @intCast(@as(u32, inst.a) * 8));
+            switch (inst.op) {
+                .load_zero => {
+                    try emitter.emitBytes(&.{ 0x48, 0x31, 0xC0 }); // xor rax, rax
+                    try emitter.emitStoreSlot(dst_off);
+                },
+                .load_const => {
+                    const c = mod.consts[inst.imm];
+                    if (c == .f128_words) {
+                        const w = c.f128_words;
+                        const lo: u64 = @as(u64, w[0]) | (@as(u64, w[1]) << 32);
+                        const hi: u64 = @as(u64, w[2]) | (@as(u64, w[3]) << 32);
+                        try emitter.emitBytes(&.{ 0x48, 0x83, 0xEC, 0x10 }); // sub rsp, 16
+                        try emitter.emitMovRegImm64(0xB8, lo);
+                        try emitter.emitBytes(&.{ 0x48, 0x89, 0x04, 0x24 }); // mov [rsp], rax
+                        try emitter.emitMovRegImm64(0xB8, hi);
+                        try emitter.emitBytes(&.{ 0x48, 0x89, 0x44, 0x24, 0x08 }); // mov [rsp+8], rax
+                        try emitter.emitBytes(&.{ 0x48, 0x89, 0xE0 }); // mov rax, rsp
+                        try emitter.emitStoreSlot(dst_off);
+                    } else if (c == .int_val and inst.aux > 64) {
+                        const limbs: u32 = (inst.aux + 63) / 64;
+                        const byte_sz: u32 = std.mem.alignForward(u32, limbs * 8, 16);
+                        try emitter.emitBytes(&.{ 0x48, 0x81, 0xEC }); // sub rsp, byte_sz
+                        try emitter.emitU32(byte_sz);
+                        const bits128: u128 = @bitCast(c.int_val);
+                        const lo: u64 = @truncate(bits128);
+                        const hi: u64 = @truncate(bits128 >> 64);
+                        const sign_ext: u64 = if ((inst.flags & bc.FlagSigned) != 0 and c.int_val < 0) std.math.maxInt(u64) else 0;
+                        try emitter.emitMovRegImm64(0xB8, lo);
+                        try emitter.emitBytes(&.{ 0x48, 0x89, 0x04, 0x24 }); // mov [rsp], rax
+                        if (limbs > 1) {
+                            try emitter.emitMovRegImm64(0xB8, hi);
+                            try emitter.emitBytes(&.{ 0x48, 0x89, 0x44, 0x24, 0x08 }); // mov [rsp+8], rax
+                        }
+                        for (2..limbs) |li| {
+                            try emitter.emitMovRegImm64(0xB8, sign_ext);
+                            try emitter.emitBytes(&.{ 0x48, 0x89, 0x84, 0x24 }); // mov [rsp+disp32], rax
+                            try emitter.emitU32(@intCast(li * 8));
+                        }
+                        try emitter.emitBytes(&.{ 0x48, 0x89, 0xE0 }); // mov rax, rsp
+                        try emitter.emitStoreSlot(dst_off);
+                    } else {
+                        const imm64: u64 = switch (c) {
+                            .int_val => |v| @bitCast(@as(i64, @truncate(v))),
+                            .bool_val => |v| @intFromBool(v),
+                            .float_val => |v| @bitCast(v),
+                            .proc_val => |pid| pid,
+                            else => 0,
+                        };
+                        try emitter.emitMovRegImm64(0xB8, imm64);
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .mov => {
+                    try emitter.emitLoadSlot(a_off);
+                    try emitter.emitStoreSlot(dst_off);
+                    try emitter.emitLoadSlot(a_ro_off);
+                    try emitter.emitStoreSlot(dst_ro_off);
+                },
+                .imask => {
+                    try emitter.emitLoadSlot(a_off);
+                    if (inst.aux > 0 and inst.aux < 64) {
+                        const mask: u64 = (@as(u64, 1) << @intCast(inst.aux)) - 1;
+                        try emitter.emitMovRegImm64(0xB9, mask); // mov rcx, mask
+                        try emitter.emitBytes(&.{ 0x48, 0x21, 0xC8 }); // and rax, rcx
+                    }
+                    try emitter.emitStoreSlot(dst_off);
+                },
+                .isext => {
+                    try emitter.emitLoadSlot(a_off);
+                    if (inst.aux > 0 and inst.aux < 64) {
+                        const sh: u8 = @intCast(64 - inst.aux);
+                        try emitter.emitBytes(&.{ 0x48, 0xC1, 0xE0, sh }); // shl rax, sh
+                        try emitter.emitBytes(&.{ 0x48, 0xC1, 0xF8, sh }); // sar rax, sh
+                    }
+                    try emitter.emitStoreSlot(dst_off);
+                },
+                .cast_implicit => {
+                    try emitter.emitLoadSlot(a_off);
+                    if ((inst.flags & bc.FlagFloat) == 0 and inst.aux > 0 and inst.aux < 64) {
+                        if ((inst.flags & bc.FlagSigned) != 0) {
+                            const sh: u8 = @intCast(64 - inst.aux);
+                            try emitter.emitBytes(&.{ 0x48, 0xC1, 0xE0, sh, 0x48, 0xC1, 0xF8, sh });
+                        } else {
+                            const mask: u64 = (@as(u64, 1) << @intCast(inst.aux)) - 1;
+                            try emitter.emitMovRegImm64(0xB9, mask);
+                            try emitter.emitBytes(&.{ 0x48, 0x21, 0xC8 });
+                        }
+                    }
+                    try emitter.emitStoreSlot(dst_off);
+                },
+                .iadd => {
+                    if (inst.aux > 64) {
+                        const limbs: u32 = (inst.aux + 63) / 64;
+                        try emitWideAddOrSubLimbs(emitter, a_off, b_off, dst_off, limbs, false);
+                    } else {
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D });
+                        try emitter.emitU32(@bitCast(b_off));
+                        try emitter.emitBytes(&.{ 0x48, 0x01, 0xC8 }); // add rax, rcx
+                        try emitMaskOrSext(emitter, inst.flags, inst.aux);
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .isub => {
+                    if (inst.aux > 64) {
+                        const limbs: u32 = (inst.aux + 63) / 64;
+                        try emitWideAddOrSubLimbs(emitter, a_off, b_off, dst_off, limbs, true);
+                    } else {
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D });
+                        try emitter.emitU32(@bitCast(b_off));
+                        try emitter.emitBytes(&.{ 0x48, 0x29, 0xC8 }); // sub rax, rcx
+                        try emitMaskOrSext(emitter, inst.flags, inst.aux);
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .imul => {
+                    if (inst.aux > 64) {
+                        const limbs: u32 = (inst.aux + 63) / 64;
+                        try emitWideMulLimbs(emitter, a_off, b_off, dst_off, limbs);
+                    } else {
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D });
+                        try emitter.emitU32(@bitCast(b_off));
+                        try emitter.emitBytes(&.{ 0x48, 0x0F, 0xAF, 0xC1 }); // imul rax, rcx
+                        try emitMaskOrSext(emitter, inst.flags, inst.aux);
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .ineg => {
+                    if (inst.aux > 64) {
+                        const limbs: u32 = (inst.aux + 63) / 64;
+                        try emitWideNegLimbs(emitter, a_off, dst_off, limbs);
+                    } else {
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x48, 0xF7, 0xD8 }); // neg rax
+                        try emitMaskOrSext(emitter, inst.flags, inst.aux);
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .shl => {
+                    if (inst.aux > 64) {
+                        const limbs: u32 = (inst.aux + 63) / 64;
+                        try emitWideShiftLimbs(emitter, a_off, b_off, dst_off, limbs, false, false);
+                    } else {
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D });
+                        try emitter.emitU32(@bitCast(b_off));
+                        try emitter.emitBytes(&.{ 0x48, 0xD3, 0xE0 }); // shl rax, cl
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .shr => {
+                    if (inst.aux > 64) {
+                        const limbs: u32 = (inst.aux + 63) / 64;
+                        try emitWideShiftLimbs(emitter, a_off, b_off, dst_off, limbs, true, (inst.flags & bc.FlagSigned) != 0);
+                    } else {
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D });
+                        try emitter.emitU32(@bitCast(b_off));
+                        if ((inst.flags & bc.FlagSigned) != 0) {
+                            try emitter.emitBytes(&.{ 0x48, 0xD3, 0xF8 }); // sar rax, cl
+                        } else {
+                            try emitter.emitBytes(&.{ 0x48, 0xD3, 0xE8 }); // shr rax, cl
+                        }
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .fadd, .fsub, .fmul, .fdiv => {
+                    if (inst.aux == 128) {
+                        try emitSoftF128BinOp(emitter, a_off, b_off, dst_off, inst.op);
+                    } else {
+                        // SSE2 scalar double arithmetic
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x6E, 0xC0 }); // movq xmm0, rax
+                        try emitter.emitLoadSlot(b_off);
+                        try emitter.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x6E, 0xC8 }); // movq xmm1, rax
+                        const fop: u8 = switch (inst.op) {
+                            .fadd => 0x58,
+                            .fsub => 0x5C,
+                            .fmul => 0x59,
+                            .fdiv => 0x5E,
+                            else => unreachable,
+                        };
+                        try emitter.emitBytes(&.{ 0xF2, 0x0F, fop, 0xC1 }); // addsd/subsd/mulsd/divsd xmm0, xmm1
+                        try emitter.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x7E, 0xC0 }); // movq rax, xmm0
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .fneg => {
+                    if (inst.aux == 128) {
+                        try emitSoftF128Neg(emitter, a_off, dst_off);
+                    } else {
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitMovRegImm64(0xB9, 0x8000000000000000);
+                        try emitter.emitBytes(&.{ 0x48, 0x31, 0xC8 }); // xor rax, sign_bit
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .fcvt => {
+                    try emitter.emitLoadSlot(a_off);
+                    try emitter.emitStoreSlot(dst_off);
+                },
+                .idiv, .irem => {
+                    const ok_lbl = try emitter.newLabel();
+                    const done_lbl = try emitter.newLabel();
+                    try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D }); // mov rcx, divisor
+                    try emitter.emitU32(@bitCast(b_off));
+                    try emitter.emitBytes(&.{ 0x48, 0x85, 0xC9 }); // test rcx, rcx
+                    try emitter.emitBytes(&.{ 0x0F, 0x85 }); // jnz ok_lbl
+                    try emitter.emitRel32Patch(ok_lbl);
+                    try emitter.emitMovRegImm64(0xBA, 1); // rdx = 1 (Fail!)
+                    try emitter.emit(0xE9);
+                    try emitter.emitRel32Patch(done_lbl);
+                    emitter.bindLabel(ok_lbl);
+                    try emitter.emitLoadSlot(a_off);
+                    try emitter.emitBytes(&.{ 0x48, 0x99 }); // cqo
+                    try emitter.emitBytes(&.{ 0x48, 0xF7, 0xF9 }); // idiv rcx
+                    if (inst.op == .irem) {
+                        try emitter.emitBytes(&.{ 0x48, 0x89, 0xD0 }); // mov rax, rdx
+                    }
+                    try emitter.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // rdx = 0 (Ok)
+                    try emitter.emitStoreSlot(dst_off);
+                    emitter.bindLabel(done_lbl);
+                },
+                .set_fail => try emitter.emitMovRegImm64(0xBA, 1), // rdx = 1
+                .clear_fail => try emitter.emitBytes(&.{ 0x48, 0x31, 0xD2 }), // rdx = 0
+                .jmp => {
+                    try emitter.emit(0xE9);
+                    const tgt = @min(inst.imm, p.code.len);
+                    try emitter.emitRel32Patch(inst_labels[tgt]);
+                },
+                .jmp_if => {
+                    try emitter.emitLoadSlot(a_off);
+                    try emitter.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
+                    const tgt = @min(inst.imm, p.code.len);
+                    if (inst.aux != 0) {
+                        try emitter.emitBytes(&.{ 0x0F, 0x84 }); // je
+                    } else {
+                        try emitter.emitBytes(&.{ 0x0F, 0x85 }); // jne
+                    }
+                    try emitter.emitRel32Patch(inst_labels[tgt]);
+                },
+                .jmp_fail => {
+                    try emitter.emitBytes(&.{ 0x48, 0x85, 0xD2 }); // test rdx, rdx
+                    const tgt = @min(inst.imm, p.code.len);
+                    try emitter.emitBytes(&.{ 0x0F, 0x85 }); // jnz
+                    try emitter.emitRel32Patch(inst_labels[tgt]);
+                },
+                .panic => {
+                    try emitter.emit(0xE9);
+                    try emitter.emitRel32Patch(panic_lbl);
+                },
+                .call_panic, .call_prop => {
+                    // Resolve constant proc_val if available; otherwise emit indirect dispatch via jump table.
+                    var target_pid: ?u32 = null;
+                    var scan = ii;
+                    while (scan > 0) {
+                        scan -= 1;
+                        if (p.code[scan].op == .load_const and p.code[scan].dst == inst.a) {
+                            const c = mod.consts[p.code[scan].imm];
+                            if (c == .proc_val) target_pid = c.proc_val;
+                            break;
+                        }
+                    }
+                    // Load up to 4 args into rdi, rsi, rcx, r8; spill extra args onto the stack.
+                    const total_args = inst.aux;
+                    const reg_args = @min(total_args, 4);
+                    const stack_args: u32 = if (total_args > 4) total_args - 4 else 0;
+                    const stack_pad: u32 = if (stack_args % 2 == 1) 8 else 0;
+                    if (stack_pad > 0) {
+                        try emitter.emitBytes(&.{ 0x48, 0x83, 0xEC, @intCast(stack_pad) }); // sub rsp, 8
+                    }
+                    var sai: u32 = total_args;
+                    while (sai > 4) {
+                        sai -= 1;
+                        const arg_off: i32 = -@as(i32, @intCast((@as(u32, inst.b) + sai + 1) * 8));
+                        try emitter.emitLoadSlot(arg_off);
+                        try emitter.emit(0x50); // push rax
+                    }
+                    for (0..reg_args) |ai| {
+                        const arg_off: i32 = -@as(i32, @intCast((@as(u32, inst.b) + @as(u32, @intCast(ai)) + 1) * 8));
+                        switch (ai) {
+                            0 => try emitter.emitBytes(&.{ 0x48, 0x8B, 0xBD }), // mov rdi, [rbp+off]
+                            1 => try emitter.emitBytes(&.{ 0x48, 0x8B, 0xB5 }), // mov rsi, [rbp+off]
+                            2 => try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D }), // mov rcx, [rbp+off]
+                            3 => try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x85 }), // mov r8, [rbp+off]
+                            else => unreachable,
+                        }
+                        try emitter.emitU32(@bitCast(arg_off));
+                    }
+                    try emitter.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx (FF=0)
+                    if (target_pid) |tpid| {
+                        if (tpid < proc_labels.len) {
+                            try emitter.emit(0xE8); // call target_pid
+                            try emitter.emitRel32Patch(proc_labels[tpid]);
+                        }
+                    } else {
+                        // Indirect call via proc index dispatch.
+                        const done_call = try emitter.newLabel();
+                        try emitter.emitLoadSlot(a_off); // rax = proc id
+                        for (0..proc_labels.len) |cid| {
+                            const next_c = try emitter.newLabel();
+                            try emitter.emitMovRegImm64(0xB9, cid);
+                            try emitter.emitBytes(&.{ 0x48, 0x39, 0xC8 }); // cmp rax, rcx
+                            try emitter.emitBytes(&.{ 0x0F, 0x85 }); // jne next_c
+                            try emitter.emitRel32Patch(next_c);
+                            try emitter.emit(0xE8); // call proc_labels[cid]
+                            try emitter.emitRel32Patch(proc_labels[cid]);
+                            try emitter.emit(0xE9);
+                            try emitter.emitRel32Patch(done_call);
+                            emitter.bindLabel(next_c);
+                        }
+                        emitter.bindLabel(done_call);
+                    }
+                    if (stack_args > 0 or stack_pad > 0) {
+                        const clean = stack_args * 8 + stack_pad;
+                        try emitter.emitBytes(&.{ 0x48, 0x81, 0xC4 }); // add rsp, clean
+                        try emitter.emitU32(clean);
+                    }
+                    try emitter.emitStoreSlot(dst_off);
+                    if (inst.op == .call_panic) {
+                        try emitter.emitBytes(&.{ 0x48, 0x85, 0xD2 }); // test rdx, rdx
+                        try emitter.emitBytes(&.{ 0x0F, 0x85 }); // jnz panic_lbl
+                        try emitter.emitRel32Patch(panic_lbl);
+                    }
+                },
+                .alloc_stack, .alloc_heap => {
+                    if (inst.aux > 1) {
+                        const byte_sz: u32 = std.mem.alignForward(u32, inst.aux * 8, 16);
+                        try emitter.emitBytes(&.{ 0x48, 0x81, 0xEC }); // sub rsp, byte_sz
+                        try emitter.emitU32(byte_sz);
+                        try emitter.emitBytes(&.{ 0x48, 0x89, 0xE0 }); // mov rax, rsp
+                        try emitter.emitStoreSlot(dst_off);
+                    } else {
+                        try emitter.emitBytes(&.{ 0x48, 0x8D, 0x85 }); // lea rax, [rbp + dst_off]
+                        try emitter.emitU32(@bitCast(dst_off));
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                    // Initialize READ_ONLY flag for slot.
+                    try emitter.emitMovRegImm64(0xB8, if ((inst.flags & bc.FlagReadOnly) != 0) 1 else 0);
+                    try emitter.emitStoreSlot(dst_ro_off);
+                },
+                .set_ro => {
+                    try emitter.emitMovRegImm64(0xB8, 1);
+                    try emitter.emitStoreSlot(dst_ro_off);
+                },
+                .set_rw => {
+                    try emitter.emitBytes(&.{ 0x48, 0x31, 0xC0 });
+                    try emitter.emitStoreSlot(dst_ro_off);
+                },
+                .ref => {
+                    try emitter.emitLoadSlot(a_off);
+                    try emitter.emitStoreSlot(dst_off);
+                    // Propagate READ_ONLY flag onto reference!
+                    if ((inst.flags & bc.FlagReadOnly) != 0) {
+                        try emitter.emitMovRegImm64(0xB8, 1);
+                    } else {
+                        try emitter.emitLoadSlot(a_ro_off);
+                    }
+                    try emitter.emitStoreSlot(dst_ro_off);
+                },
+                .load => {
+                    try emitter.emitLoadSlot(a_off);
+                    if (inst.aux > 0) {
+                        const field_off: u32 = inst.aux * 8;
+                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x80 }); // mov rax, [rax + field_off]
+                        try emitter.emitU32(field_off);
+                    }
+                    try emitter.emitStoreSlot(dst_off);
+                },
+                .store => {
+                    // Runtime trap check: if target slot is marked READ_ONLY, panic!
+                    try emitter.emitLoadSlot(a_ro_off);
+                    try emitter.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
+                    try emitter.emitBytes(&.{ 0x0F, 0x85 }); // jnz sigsegv_lbl ("panic: write to const memory\n")
+                    try emitter.emitRel32Patch(sigsegv_lbl);
+                    if (inst.aux > 0) {
+                        const field_off: u32 = inst.aux * 8;
+                        try emitter.emitLoadSlot(a_off); // rax = base ptr
+                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D }); // mov rcx, [rbp + b_off]
+                        try emitter.emitU32(@bitCast(b_off));
+                        try emitter.emitBytes(&.{ 0x48, 0x89, 0x88 }); // mov [rax + field_off], rcx
+                        try emitter.emitU32(field_off);
+                    } else {
+                        try emitter.emitLoadSlot(b_off);
+                        try emitter.emitStoreSlot(a_off);
+                    }
+                },
+                .host_call => {
+                    const hk: bc.HostCallKind = @enumFromInt(inst.aux);
+                    switch (hk) {
+                        .println, .print => {
+                            // Check if inst.a was loaded from a string constant.
+                            const str_const = findConstStringForReg(mod, p.code, ii, inst.a);
+                            if (str_const) |sc| {
+                                const msg = if (hk == .println)
+                                    try std.fmt.allocPrint(allocator, "{s}\n", .{sc})
+                                else
+                                    sc;
+                                const msg_off = try emitter.addRodata(msg);
+                                try emitter.emitMovRegImm64(0xB8, 1); // SYS_WRITE
+                                try emitter.emitMovRegImm64(0xBF, 1); // STDOUT
+                                try emitPicLeaRsi(emitter, allocator, msg_off);
+                                try emitter.emitMovRegImm64(0xBA, msg.len);
+                                try emitter.emitBytes(&.{ 0x0F, 0x05 }); // syscall
+                            } else if (emitter.print_int_label) |pil| {
+                                try emitter.emitLoadSlot(a_off);
+                                try emitter.emitBytes(&.{ 0x48, 0x89, 0xC7 }); // mov rdi, rax
+                                try emitter.emitBytes(&.{ 0xE8 }); // call print_int helper
+                                try emitter.emitRel32Patch(pil);
+                            }
+                        },
+                        .monotonic_ns, .realtime_ns => {
+                            // clock_gettime(CLOCK_MONOTONIC=1 / CLOCK_REALTIME=0, rsp-16)
+                            try emitter.emitBytes(&.{ 0x48, 0x83, 0xEC, 0x10 }); // sub rsp, 16
+                            try emitter.emitMovRegImm64(0xB8, 228); // SYS_CLOCK_GETTIME
+                            try emitter.emitMovRegImm64(0xBF, if (hk == .monotonic_ns) 1 else 0);
+                            try emitter.emitBytes(&.{ 0x48, 0x89, 0xE6 }); // mov rsi, rsp
+                            try emitter.emitBytes(&.{ 0x0F, 0x05 }); // syscall
+                            try emitter.emitBytes(&.{ 0x48, 0x8B, 0x04, 0x24 }); // mov rax, [rsp] (tv_sec)
+                            try emitter.emitMovRegImm64(0xB9, 1_000_000_000);
+                            try emitter.emitBytes(&.{ 0x48, 0x0F, 0xAF, 0xC1 }); // imul rax, rcx
+                            try emitter.emitBytes(&.{ 0x48, 0x03, 0x44, 0x24, 0x08 }); // add rax, [rsp+8] (tv_nsec)
+                            try emitter.emitBytes(&.{ 0x48, 0x83, 0xC4, 0x10 }); // add rsp, 16
+                            try emitter.emitStoreSlot(dst_off);
+                        },
+                        .rand_u64 => {
+                            // getrandom(rsp-8, 8, 0)
+                            try emitter.emitBytes(&.{ 0x48, 0x83, 0xEC, 0x10 }); // sub rsp, 16
+                            try emitter.emitMovRegImm64(0xB8, 318); // SYS_GETRANDOM
+                            try emitter.emitBytes(&.{ 0x48, 0x89, 0xE7 }); // mov rdi, rsp
+                            try emitter.emitMovRegImm64(0xBE, 8); // mov rsi, 8
+                            try emitter.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+                            try emitter.emitBytes(&.{ 0x0F, 0x05 }); // syscall
+                            try emitter.emitBytes(&.{ 0x48, 0x8B, 0x04, 0x24 }); // mov rax, [rsp]
+                            try emitter.emitBytes(&.{ 0x48, 0x83, 0xC4, 0x10 }); // add rsp, 16
+                            try emitter.emitStoreSlot(dst_off);
+                        },
+                        .dynlib_open => {
+                            // dynlib_open(path_reg=a) -> handle in dst (rdx=1 if NULL)
+                            if (findConstStringForReg(mod, p.code, ii, inst.a)) |sc| {
+                                const cstr = try std.fmt.allocPrint(allocator, "{s}\x00", .{sc});
+                                const off = try emitter.addRodata(cstr);
+                                try emitPicLeaReg(emitter, allocator, 0x3D, off); // lea rdi, [rip + disp32]
+                            } else {
+                                try emitter.emitLoadSlot(a_off);
+                                try emitter.emitBytes(&.{ 0x48, 0x89, 0xC7 }); // mov rdi, rax
+                            }
+                            try emitter.emitMovRegImm64(0xBE, 1); // mov rsi, RTLD_LAZY (1)
+                            try emitter.emitLoadGotSym(.dlopen);
+                            try emitter.emitAlignedCallR11();
+                            const ok_lbl = try emitter.newLabel();
+                            try emitter.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+                            try emitter.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
+                            try emitter.emitBytes(&.{ 0x0F, 0x85 }); // jnz ok_lbl
+                            try emitter.emitRel32Patch(ok_lbl);
+                            try emitter.emitMovRegImm64(0xBA, 1); // rdx = 1 (fail)
+                            emitter.bindLabel(ok_lbl);
+                            try emitter.emitStoreSlot(dst_off);
+                        },
+                        .dynlib_sym => {
+                            // dynlib_sym(handle_reg=a, name_reg=b) -> fn_ptr in dst (rdx=1 if NULL)
+                            try emitter.emitLoadSlot(a_off);
+                            try emitter.emitBytes(&.{ 0x48, 0x89, 0xC7 }); // mov rdi, rax (handle)
+                            if (findConstStringForReg(mod, p.code, ii, inst.b)) |sc| {
+                                const cstr = try std.fmt.allocPrint(allocator, "{s}\x00", .{sc});
+                                const off = try emitter.addRodata(cstr);
+                                try emitPicLeaRsi(emitter, allocator, off); // lea rsi, [rip + disp32]
+                            } else {
+                                try emitter.emitLoadSlot(b_off);
+                                try emitter.emitBytes(&.{ 0x48, 0x89, 0xC6 }); // mov rsi, rax (name)
+                            }
+                            try emitter.emitLoadGotSym(.dlsym);
+                            try emitter.emitAlignedCallR11();
+                            const ok_lbl = try emitter.newLabel();
+                            try emitter.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+                            try emitter.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
+                            try emitter.emitBytes(&.{ 0x0F, 0x85 }); // jnz ok_lbl
+                            try emitter.emitRel32Patch(ok_lbl);
+                            try emitter.emitMovRegImm64(0xBA, 1); // rdx = 1 (fail)
+                            emitter.bindLabel(ok_lbl);
+                            try emitter.emitStoreSlot(dst_off);
+                        },
+                        .dynlib_close => {
+                            // dynlib_close(handle_reg=a) -> status in dst
+                            try emitter.emitLoadSlot(a_off);
+                            try emitter.emitBytes(&.{ 0x48, 0x89, 0xC7 }); // mov rdi, rax
+                            try emitter.emitLoadGotSym(.dlclose);
+                            try emitter.emitAlignedCallR11();
+                            try emitter.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+                            try emitter.emitStoreSlot(dst_off);
+                        },
+                        .dynlib_call => {
+                            // System V AMD64 indirect C call: fn_ptr in reg a, arg_count = inst.imm,
+                            // args in contiguous registers b .. b + arg_count - 1.
+                            const arg_count: u32 = inst.imm;
+                            const stack_args: u32 = if (arg_count > 6) arg_count - 6 else 0;
+                            try emitter.emitBytes(&.{ 0x41, 0x54 }); // push r12
+                            try emitter.emitBytes(&.{ 0x49, 0x89, 0xE4 }); // mov r12, rsp
+                            try emitter.emitBytes(&.{ 0x48, 0x83, 0xE4, 0xF0 }); // and rsp, -16
+                            if (stack_args % 2 == 1) {
+                                try emitter.emitBytes(&.{ 0x48, 0x83, 0xEC, 0x08 }); // sub rsp, 8 (padding)
+                            }
+                            var si: u32 = arg_count;
+                            while (si > 6) {
+                                si -= 1;
+                                const sarg_off: i32 = -@as(i32, @intCast((@as(u32, inst.b) + si + 1) * 8));
+                                try emitter.emitLoadSlot(sarg_off);
+                                try emitter.emit(0x50); // push rax
+                            }
+                            // Load fn_ptr into r11
+                            try emitter.emitLoadSlot(a_off);
+                            try emitter.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
+                            // Load first 6 integer args into rdi, rsi, rdx, rcx, r8, r9
+                            const reg_args = @min(arg_count, 6);
+                            for (0..reg_args) |ai| {
+                                const rarg_off: i32 = -@as(i32, @intCast((@as(u32, inst.b) + @as(u32, @intCast(ai)) + 1) * 8));
+                                try emitter.emitLoadSlot(rarg_off);
+                                switch (ai) {
+                                    0 => try emitter.emitBytes(&.{ 0x48, 0x89, 0xC7 }), // mov rdi, rax
+                                    1 => try emitter.emitBytes(&.{ 0x48, 0x89, 0xC6 }), // mov rsi, rax
+                                    2 => try emitter.emitBytes(&.{ 0x48, 0x89, 0xC2 }), // mov rdx, rax
+                                    3 => try emitter.emitBytes(&.{ 0x48, 0x89, 0xC1 }), // mov rcx, rax
+                                    4 => try emitter.emitBytes(&.{ 0x49, 0x89, 0xC0 }), // mov r8, rax
+                                    5 => try emitter.emitBytes(&.{ 0x49, 0x89, 0xC1 }), // mov r9, rax
+                                    else => unreachable,
+                                }
+                            }
+                            try emitter.emitBytes(&.{ 0x31, 0xC0 }); // xor eax, eax (0 XMM args)
+                            try emitter.emitBytes(&.{ 0x41, 0xFF, 0xD3 }); // call r11
+                            try emitter.emitBytes(&.{ 0x4C, 0x89, 0xE4 }); // mov rsp, r12
+                            try emitter.emitBytes(&.{ 0x41, 0x5C }); // pop r12
+                            try emitter.emitBytes(&.{ 0x48, 0x31, 0xD2 }); // xor rdx, rdx
+                            try emitter.emitStoreSlot(dst_off);
+                        },
+                        else => {},
+                    }
+                },
+                .cmp_eq, .cmp_ne, .cmp_lt, .cmp_le, .cmp_gt, .cmp_ge => {
+                    if (inst.aux > 64) {
+                        const limbs: u32 = (inst.aux + 63) / 64;
+                        try emitWideCmpLimbs(emitter, a_off, b_off, dst_off, limbs, inst.op, (inst.flags & bc.FlagSigned) != 0);
+                    } else {
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D }); // mov rcx, [rbp + b_off]
+                        try emitter.emitU32(@bitCast(b_off));
+                        try emitter.emitBytes(&.{ 0x48, 0x39, 0xC8 }); // cmp rax, rcx
+                        const setcc: u8 = switch (inst.op) {
+                            .cmp_eq => 0x94, // sete
+                            .cmp_ne => 0x95, // setne
+                            .cmp_lt => 0x9C, // setl
+                            .cmp_le => 0x9E, // setle
+                            .cmp_gt => 0x9F, // setg
+                            .cmp_ge => 0x9D, // setge
+                            else => unreachable,
+                        };
+                        try emitter.emitBytes(&.{ 0x0F, setcc, 0xC0, 0x48, 0x0F, 0xB6, 0xC0 }); // setcc al; movzx rax, al
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .band => {
+                    if (inst.aux > 64) {
+                        const limbs: u32 = (inst.aux + 63) / 64;
+                        try emitWideBitwiseLimbs(emitter, a_off, b_off, dst_off, limbs, 0x23); // and rax, [r9+disp]
+                    } else {
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D });
+                        try emitter.emitU32(@bitCast(b_off));
+                        try emitter.emitBytes(&.{ 0x48, 0x21, 0xC8 }); // and rax, rcx
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .bor => {
+                    if (inst.aux > 64) {
+                        const limbs: u32 = (inst.aux + 63) / 64;
+                        try emitWideBitwiseLimbs(emitter, a_off, b_off, dst_off, limbs, 0x0B); // or rax, [r9+disp]
+                    } else {
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D });
+                        try emitter.emitU32(@bitCast(b_off));
+                        try emitter.emitBytes(&.{ 0x48, 0x09, 0xC8 }); // or rax, rcx
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .bxor => {
+                    if (inst.aux > 64) {
+                        const limbs: u32 = (inst.aux + 63) / 64;
+                        try emitWideBitwiseLimbs(emitter, a_off, b_off, dst_off, limbs, 0x33); // xor rax, [r9+disp]
+                    } else {
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D });
+                        try emitter.emitU32(@bitCast(b_off));
+                        try emitter.emitBytes(&.{ 0x48, 0x31, 0xC8 }); // xor rax, rcx
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .bnot => {
+                    if (inst.aux > 64) {
+                        const limbs: u32 = (inst.aux + 63) / 64;
+                        try emitWideNotLimbs(emitter, a_off, dst_off, limbs);
+                    } else {
+                        try emitter.emitLoadSlot(a_off);
+                        try emitter.emitBytes(&.{ 0x48, 0xF7, 0xD0 }); // not rax
+                        try emitter.emitStoreSlot(dst_off);
+                    }
+                },
+                .ret => {
+                    try emitter.emitLoadSlot(a_off);
+                    try emitter.emitBytes(&.{ 0x48, 0x89, 0xEC, 0x5D, 0xC3 }); // mov rsp, rbp; pop rbp; ret
+                },
+                else => {},
+            }
+        }
+        emitter.bindLabel(inst_labels[p.code.len]);
+        try emitter.emitBytes(&.{ 0x48, 0x89, 0xEC, 0x5D, 0xC3 });
+        if (proc_sizes) |ps| ps[pi] = emitter.code.items.len - start_off;
+    }
+}
+
+fn findConstStringForReg(mod: bc.BcModule, code: []const bc.Inst, ii: usize, reg: u16) ?[]const u8 {
+    var scan = ii;
+    while (scan > 0) {
+        scan -= 1;
+        if (code[scan].op == .load_const and code[scan].dst == reg) {
+            const c = mod.consts[code[scan].imm];
+            if (c == .string_val) return c.string_val;
+            return null;
+        }
+    }
+    return null;
+}
+
+fn emitWideAllocDst(emitter: *Emitter, dst_off: i32, limbs: u32) !void {
+    const byte_sz: u32 = std.mem.alignForward(u32, limbs * 8, 16);
+    try emitter.emitBytes(&.{ 0x48, 0x81, 0xEC }); // sub rsp, byte_sz
+    try emitter.emitU32(byte_sz);
+    try emitter.emitBytes(&.{ 0x49, 0x89, 0xE2 }); // mov r10, rsp
+    try emitter.emitBytes(&.{ 0x4C, 0x89, 0x95 }); // mov [rbp + dst_off], r10
+    try emitter.emitU32(@bitCast(dst_off));
+}
+
+fn emitWideAddOrSubLimbs(emitter: *Emitter, a_off: i32, b_off: i32, dst_off: i32, limbs: u32, is_sub: bool) !void {
+    // Load a_ptr, b_ptr, allocate fresh dst buffer on stack.
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x85 }); // mov r8, [rbp + a_off]
+    try emitter.emitU32(@bitCast(a_off));
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x8D }); // mov r9, [rbp + b_off]
+    try emitter.emitU32(@bitCast(b_off));
+    try emitWideAllocDst(emitter, dst_off, limbs);
+    try emitter.emit(0xF8); // clc
+    const op_byte: u8 = if (is_sub) 0x1B else 0x13; // sbb / adc rax, [r9 + disp32]
+    for (0..limbs) |i| {
+        const disp: u32 = @intCast(i * 8);
+        try emitter.emitBytes(&.{ 0x49, 0x8B, 0x80 }); // mov rax, [r8 + disp32]
+        try emitter.emitU32(disp);
+        try emitter.emitBytes(&.{ 0x49, op_byte, 0x81 }); // adc/sbb rax, [r9 + disp32]
+        try emitter.emitU32(disp);
+        try emitter.emitBytes(&.{ 0x49, 0x89, 0x82 }); // mov [r10 + disp32], rax
+        try emitter.emitU32(disp);
+    }
+}
+
+fn emitWideBitwiseLimbs(emitter: *Emitter, a_off: i32, b_off: i32, dst_off: i32, limbs: u32, op_byte: u8) !void {
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x85 }); // mov r8, [rbp + a_off]
+    try emitter.emitU32(@bitCast(a_off));
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x8D }); // mov r9, [rbp + b_off]
+    try emitter.emitU32(@bitCast(b_off));
+    try emitWideAllocDst(emitter, dst_off, limbs);
+    for (0..limbs) |i| {
+        const disp: u32 = @intCast(i * 8);
+        try emitter.emitBytes(&.{ 0x49, 0x8B, 0x80 }); // mov rax, [r8 + disp32]
+        try emitter.emitU32(disp);
+        try emitter.emitBytes(&.{ 0x49, op_byte, 0x81 }); // and/or/xor rax, [r9 + disp32]
+        try emitter.emitU32(disp);
+        try emitter.emitBytes(&.{ 0x49, 0x89, 0x82 }); // mov [r10 + disp32], rax
+        try emitter.emitU32(disp);
+    }
+}
+
+fn emitWideNotLimbs(emitter: *Emitter, a_off: i32, dst_off: i32, limbs: u32) !void {
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x85 }); // mov r8, [rbp + a_off]
+    try emitter.emitU32(@bitCast(a_off));
+    try emitWideAllocDst(emitter, dst_off, limbs);
+    for (0..limbs) |i| {
+        const disp: u32 = @intCast(i * 8);
+        try emitter.emitBytes(&.{ 0x49, 0x8B, 0x80 }); // mov rax, [r8 + disp32]
+        try emitter.emitU32(disp);
+        try emitter.emitBytes(&.{ 0x48, 0xF7, 0xD0 }); // not rax
+        try emitter.emitBytes(&.{ 0x49, 0x89, 0x82 }); // mov [r10 + disp32], rax
+        try emitter.emitU32(disp);
+    }
+}
+
+fn emitWideNegLimbs(emitter: *Emitter, a_off: i32, dst_off: i32, limbs: u32) !void {
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x85 }); // mov r8, [rbp + a_off]
+    try emitter.emitU32(@bitCast(a_off));
+    try emitWideAllocDst(emitter, dst_off, limbs);
+    try emitter.emit(0xF9); // stc (initial carry-in = 1 for two's complement ~a + 1)
+    for (0..limbs) |i| {
+        const disp: u32 = @intCast(i * 8);
+        try emitter.emitBytes(&.{ 0x49, 0x8B, 0x80 }); // mov rax, [r8 + disp32]
+        try emitter.emitU32(disp);
+        try emitter.emitBytes(&.{ 0x48, 0xF7, 0xD0 }); // not rax (preserves CF)
+        try emitter.emitBytes(&.{ 0x48, 0x83, 0xD0, 0x00 }); // adc rax, 0
+        try emitter.emitBytes(&.{ 0x49, 0x89, 0x82 }); // mov [r10 + disp32], rax
+        try emitter.emitU32(disp);
+    }
+}
+
+fn emitWideMulLimbs(emitter: *Emitter, a_off: i32, b_off: i32, dst_off: i32, limbs: u32) !void {
+    // Schoolbook limbs x limbs -> low `limbs` words unsigned product (identical low bits for signed/unsigned).
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x85 }); // mov r8, [rbp + a_off]
+    try emitter.emitU32(@bitCast(a_off));
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x8D }); // mov r9, [rbp + b_off]
+    try emitter.emitU32(@bitCast(b_off));
+    try emitWideAllocDst(emitter, dst_off, limbs);
+    // Zero dst buffer
+    try emitter.emitBytes(&.{ 0x48, 0x31, 0xC0 }); // xor rax, rax
+    for (0..limbs) |i| {
+        try emitter.emitBytes(&.{ 0x49, 0x89, 0x82 }); // mov [r10 + disp32], rax
+        try emitter.emitU32(@intCast(i * 8));
+    }
+    for (0..limbs) |i| {
+        for (0..(limbs - i)) |j| {
+            const k = i + j;
+            try emitter.emitBytes(&.{ 0x49, 0x8B, 0x80 }); // mov rax, [r8 + i*8]
+            try emitter.emitU32(@intCast(i * 8));
+            try emitter.emitBytes(&.{ 0x49, 0x8B, 0x89 }); // mov rcx, [r9 + j*8]
+            try emitter.emitU32(@intCast(j * 8));
+            try emitter.emitBytes(&.{ 0x48, 0xF7, 0xE1 }); // mul rcx -> rdx:rax
+            try emitter.emitBytes(&.{ 0x49, 0x01, 0x82 }); // add [r10 + k*8], rax
+            try emitter.emitU32(@intCast(k * 8));
+            if (k + 1 < limbs) {
+                try emitter.emitBytes(&.{ 0x49, 0x11, 0x92 }); // adc [r10 + (k+1)*8], rdx
+                try emitter.emitU32(@intCast((k + 1) * 8));
+                for ((k + 2)..limbs) |m| {
+                    try emitter.emitBytes(&.{ 0x49, 0x83, 0x92 }); // adc qword [r10 + m*8], 0
+                    try emitter.emitU32(@intCast(m * 8));
+                    try emitter.emit(0x00);
+                }
+            }
+        }
+    }
+}
+
+fn emitWideShiftLimbs(emitter: *Emitter, a_off: i32, b_off: i32, dst_off: i32, limbs: u32, is_right: bool, is_signed: bool) !void {
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x85 }); // mov r8, [rbp + a_off]
+    try emitter.emitU32(@bitCast(a_off));
+    try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D }); // mov rcx, [rbp + b_off] (shift count)
+    try emitter.emitU32(@bitCast(b_off));
+    try emitWideAllocDst(emitter, dst_off, limbs);
+    // Copy a into dst
+    for (0..limbs) |i| {
+        const disp: u32 = @intCast(i * 8);
+        try emitter.emitBytes(&.{ 0x49, 0x8B, 0x80 }); // mov rax, [r8 + disp32]
+        try emitter.emitU32(disp);
+        try emitter.emitBytes(&.{ 0x49, 0x89, 0x82 }); // mov [r10 + disp32], rax
+        try emitter.emitU32(disp);
+    }
+    const loop_lbl = try emitter.newLabel();
+    const done_lbl = try emitter.newLabel();
+    emitter.bindLabel(loop_lbl);
+    try emitter.emitBytes(&.{ 0x48, 0x85, 0xC9 }); // test rcx, rcx
+    try emitter.emitBytes(&.{ 0x0F, 0x84 }); // je done_lbl
+    try emitter.emitRel32Patch(done_lbl);
+    if (!is_right) {
+        // shl qword [r10+0], 1; rcl qword [r10+8*i], 1
+        for (0..limbs) |i| {
+            const disp: u32 = @intCast(i * 8);
+            const ext: u8 = if (i == 0) 0xA2 else 0x92; // /4 (shl) or /2 (rcl) with rm=r10 disp32
+            try emitter.emitBytes(&.{ 0x49, 0xD1, ext });
+            try emitter.emitU32(disp);
+        }
+    } else {
+        var i: usize = limbs;
+        while (i > 0) {
+            i -= 1;
+            const disp: u32 = @intCast(i * 8);
+            const ext: u8 = if (i == limbs - 1)
+                (if (is_signed) @as(u8, 0xBA) else @as(u8, 0xAA)) // /7 (sar) or /5 (shr)
+            else
+                0x9A; // /3 (rcr)
+            try emitter.emitBytes(&.{ 0x49, 0xD1, ext });
+            try emitter.emitU32(disp);
+        }
+    }
+    try emitter.emitBytes(&.{ 0x48, 0xFF, 0xC9 }); // dec rcx
+    try emitter.emit(0xE9);
+    try emitter.emitRel32Patch(loop_lbl);
+    emitter.bindLabel(done_lbl);
+}
+
+fn emitWideCmpLimbs(emitter: *Emitter, a_off: i32, b_off: i32, dst_off: i32, limbs: u32, op: bc.Opcode, is_signed: bool) !void {
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x85 }); // mov r8, [rbp + a_off]
+    try emitter.emitU32(@bitCast(a_off));
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x8D }); // mov r9, [rbp + b_off]
+    try emitter.emitU32(@bitCast(b_off));
+    const true_lbl = try emitter.newLabel();
+    const false_lbl = try emitter.newLabel();
+    const done_lbl = try emitter.newLabel();
+
+    if (op == .cmp_eq or op == .cmp_ne) {
+        for (0..limbs) |i| {
+            const disp: u32 = @intCast(i * 8);
+            try emitter.emitBytes(&.{ 0x49, 0x8B, 0x80 }); // mov rax, [r8+disp]
+            try emitter.emitU32(disp);
+            try emitter.emitBytes(&.{ 0x49, 0x3B, 0x81 }); // cmp rax, [r9+disp]
+            try emitter.emitU32(disp);
+            try emitter.emitBytes(&.{ 0x0F, 0x85 }); // jne
+            try emitter.emitRel32Patch(if (op == .cmp_eq) false_lbl else true_lbl);
+        }
+        try emitter.emit(0xE9);
+        try emitter.emitRel32Patch(if (op == .cmp_eq) true_lbl else false_lbl);
+    } else {
+        // Ordered compare from most-significant limb down to limb 0.
+        var i: usize = limbs;
+        while (i > 0) {
+            i -= 1;
+            const disp: u32 = @intCast(i * 8);
+            const use_signed = is_signed and (i == limbs - 1);
+            try emitter.emitBytes(&.{ 0x49, 0x8B, 0x80 }); // mov rax, [r8+disp]
+            try emitter.emitU32(disp);
+            try emitter.emitBytes(&.{ 0x49, 0x3B, 0x81 }); // cmp rax, [r9+disp]
+            try emitter.emitU32(disp);
+            const j_lt: u8 = if (use_signed) 0x8C else 0x82; // jl / jb
+            const j_gt: u8 = if (use_signed) 0x8F else 0x87; // jg / ja
+            switch (op) {
+                .cmp_lt, .cmp_le => {
+                    try emitter.emitBytes(&.{ 0x0F, j_lt });
+                    try emitter.emitRel32Patch(true_lbl);
+                    try emitter.emitBytes(&.{ 0x0F, j_gt });
+                    try emitter.emitRel32Patch(false_lbl);
+                },
+                .cmp_gt, .cmp_ge => {
+                    try emitter.emitBytes(&.{ 0x0F, j_gt });
+                    try emitter.emitRel32Patch(true_lbl);
+                    try emitter.emitBytes(&.{ 0x0F, j_lt });
+                    try emitter.emitRel32Patch(false_lbl);
+                },
+                else => unreachable,
+            }
+        }
+        // All limbs equal:
+        try emitter.emit(0xE9);
+        try emitter.emitRel32Patch(if (op == .cmp_le or op == .cmp_ge) true_lbl else false_lbl);
+    }
+    emitter.bindLabel(true_lbl);
+    try emitter.emitMovRegImm64(0xB8, 1);
+    try emitter.emit(0xE9);
+    try emitter.emitRel32Patch(done_lbl);
+    emitter.bindLabel(false_lbl);
+    try emitter.emitBytes(&.{ 0x48, 0x31, 0xC0 }); // xor rax, rax
+    emitter.bindLabel(done_lbl);
+    try emitter.emitStoreSlot(dst_off);
+}
+
+fn emitSoftF128Neg(emitter: *Emitter, a_off: i32, dst_off: i32) !void {
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x85 }); // mov r8, [rbp + a_off]
+    try emitter.emitU32(@bitCast(a_off));
+    try emitWideAllocDst(emitter, dst_off, 2);
+    try emitter.emitBytes(&.{ 0x49, 0x8B, 0x00 }); // mov rax, [r8]
+    try emitter.emitBytes(&.{ 0x49, 0x89, 0x02 }); // mov [r10], rax
+    try emitter.emitBytes(&.{ 0x49, 0x8B, 0x40, 0x08 }); // mov rax, [r8 + 8]
+    try emitter.emitMovRegImm64(0xB9, 0x8000000000000000);
+    try emitter.emitBytes(&.{ 0x48, 0x31, 0xC8 }); // xor rax, sign_bit
+    try emitter.emitBytes(&.{ 0x49, 0x89, 0x42, 0x08 }); // mov [r10 + 8], rax
+}
+
+/// Emits inline conversion from IEEE-754 binary128 (lo in r11, hi in rax) -> binary64 bits in rax.
+/// Clobbers: rcx, rdx, r11, rax.
+fn emitF128ToF64Bits(emitter: *Emitter) !void {
+    const zero_lbl = try emitter.newLabel();
+    const inf_lbl = try emitter.newLabel();
+    const done_lbl = try emitter.newLabel();
+    // rdx = sign (bit 63)
+    try emitter.emitBytes(&.{ 0x48, 0x89, 0xC2 }); // mov rdx, rax
+    try emitter.emitMovRegImm64(0xB9, 0x8000000000000000);
+    try emitter.emitBytes(&.{ 0x48, 0x21, 0xCA }); // and rdx, rcx
+    // rcx = exp128 = (hi >> 48) & 0x7FFF
+    try emitter.emitBytes(&.{ 0x48, 0x89, 0xC1 }); // mov rcx, rax
+    try emitter.emitBytes(&.{ 0x48, 0xC1, 0xE9, 48 }); // shr rcx, 48
+    try emitter.emitBytes(&.{ 0x48, 0x81, 0xE1, 0xFF, 0x7F, 0x00, 0x00 }); // and rcx, 0x7FFF
+    try emitter.emitBytes(&.{ 0x48, 0x85, 0xC9 }); // test rcx, rcx
+    try emitter.emitBytes(&.{ 0x0F, 0x84 }); // je zero_lbl
+    try emitter.emitRel32Patch(zero_lbl);
+    try emitter.emitBytes(&.{ 0x48, 0x81, 0xF9, 0xFF, 0x7F, 0x00, 0x00 }); // cmp rcx, 0x7FFF
+    try emitter.emitBytes(&.{ 0x0F, 0x84 }); // je inf_lbl
+    try emitter.emitRel32Patch(inf_lbl);
+    // exp64 = exp128 - 16383 + 1023 = exp128 - 15360
+    try emitter.emitBytes(&.{ 0x48, 0x81, 0xE9, 0x00, 0x3C, 0x00, 0x00 }); // sub rcx, 15360
+    try emitter.emitBytes(&.{ 0x48, 0x85, 0xC9 }); // test rcx, rcx
+    try emitter.emitBytes(&.{ 0x0F, 0x8E }); // jle zero_lbl
+    try emitter.emitRel32Patch(zero_lbl);
+    try emitter.emitBytes(&.{ 0x48, 0x81, 0xF9, 0xFF, 0x07, 0x00, 0x00 }); // cmp rcx, 0x7FF
+    try emitter.emitBytes(&.{ 0x0F, 0x8D }); // jge inf_lbl
+    try emitter.emitRel32Patch(inf_lbl);
+    try emitter.emitBytes(&.{ 0x48, 0xC1, 0xE1, 52 }); // shl rcx, 52
+    // mant64 = ((hi & 0x0000FFFFFFFFFFFF) << 4) | (lo >> 60)
+    try emitter.emitBytes(&.{ 0x48, 0xC1, 0xE0, 16 }); // shl rax, 16
+    try emitter.emitBytes(&.{ 0x48, 0xC1, 0xE8, 12 }); // shr rax, 12  (== (hi & 48b) << 4)
+    try emitter.emitBytes(&.{ 0x49, 0xC1, 0xEB, 60 }); // shr r11, 60
+    try emitter.emitBytes(&.{ 0x4C, 0x09, 0xD8 }); // or rax, r11
+    try emitter.emitBytes(&.{ 0x48, 0x09, 0xC8 }); // or rax, rcx
+    try emitter.emitBytes(&.{ 0x48, 0x09, 0xD0 }); // or rax, rdx
+    try emitter.emit(0xE9);
+    try emitter.emitRel32Patch(done_lbl);
+    emitter.bindLabel(zero_lbl);
+    try emitter.emitBytes(&.{ 0x48, 0x89, 0xD0 }); // mov rax, rdx
+    try emitter.emit(0xE9);
+    try emitter.emitRel32Patch(done_lbl);
+    emitter.bindLabel(inf_lbl);
+    try emitter.emitMovRegImm64(0xB8, 0x7FF0000000000000);
+    try emitter.emitBytes(&.{ 0x48, 0x09, 0xD0 }); // or rax, rdx
+    emitter.bindLabel(done_lbl);
+}
+
+/// Emits inline conversion from IEEE-754 binary64 bits in rax -> binary128 (lo in r11, hi in rax).
+/// Clobbers: rcx, rdx, r11, rax.
+fn emitF64BitsToF128(emitter: *Emitter) !void {
+    const zero_lbl = try emitter.newLabel();
+    const inf_lbl = try emitter.newLabel();
+    const done_lbl = try emitter.newLabel();
+    // rdx = sign (bit 63)
+    try emitter.emitBytes(&.{ 0x48, 0x89, 0xC2 }); // mov rdx, rax
+    try emitter.emitMovRegImm64(0xB9, 0x8000000000000000);
+    try emitter.emitBytes(&.{ 0x48, 0x21, 0xCA }); // and rdx, rcx
+    // rcx = exp64 = (rax >> 52) & 0x7FF
+    try emitter.emitBytes(&.{ 0x48, 0x89, 0xC1 }); // mov rcx, rax
+    try emitter.emitBytes(&.{ 0x48, 0xC1, 0xE9, 52 }); // shr rcx, 52
+    try emitter.emitBytes(&.{ 0x48, 0x81, 0xE1, 0xFF, 0x07, 0x00, 0x00 }); // and rcx, 0x7FF
+    try emitter.emitBytes(&.{ 0x48, 0x85, 0xC9 }); // test rcx, rcx
+    try emitter.emitBytes(&.{ 0x0F, 0x84 }); // je zero_lbl
+    try emitter.emitRel32Patch(zero_lbl);
+    try emitter.emitBytes(&.{ 0x48, 0x81, 0xF9, 0xFF, 0x07, 0x00, 0x00 }); // cmp rcx, 0x7FF
+    try emitter.emitBytes(&.{ 0x0F, 0x84 }); // je inf_lbl
+    try emitter.emitRel32Patch(inf_lbl);
+    // exp128 = exp64 + 15360
+    try emitter.emitBytes(&.{ 0x48, 0x81, 0xC1, 0x00, 0x3C, 0x00, 0x00 }); // add rcx, 15360
+    try emitter.emitBytes(&.{ 0x48, 0xC1, 0xE1, 48 }); // shl rcx, 48
+    // mant64 = rax & 0x000FFFFFFFFFFFFF
+    try emitter.emitBytes(&.{ 0x48, 0xC1, 0xE0, 12 }); // shl rax, 12
+    try emitter.emitBytes(&.{ 0x48, 0xC1, 0xE8, 12 }); // shr rax, 12
+    // lo = mant64 << 60
+    try emitter.emitBytes(&.{ 0x49, 0x89, 0xC3 }); // mov r11, rax
+    try emitter.emitBytes(&.{ 0x49, 0xC1, 0xE3, 60 }); // shl r11, 60
+    // hi = sign | (exp128 << 48) | (mant64 >> 4)
+    try emitter.emitBytes(&.{ 0x48, 0xC1, 0xE8, 4 }); // shr rax, 4
+    try emitter.emitBytes(&.{ 0x48, 0x09, 0xC8 }); // or rax, rcx
+    try emitter.emitBytes(&.{ 0x48, 0x09, 0xD0 }); // or rax, rdx
+    try emitter.emit(0xE9);
+    try emitter.emitRel32Patch(done_lbl);
+    emitter.bindLabel(zero_lbl);
+    try emitter.emitBytes(&.{ 0x4D, 0x31, 0xDB }); // xor r11, r11
+    try emitter.emitBytes(&.{ 0x48, 0x89, 0xD0 }); // mov rax, rdx
+    try emitter.emit(0xE9);
+    try emitter.emitRel32Patch(done_lbl);
+    emitter.bindLabel(inf_lbl);
+    try emitter.emitBytes(&.{ 0x4D, 0x31, 0xDB }); // xor r11, r11
+    try emitter.emitMovRegImm64(0xB8, 0x7FFF000000000000);
+    try emitter.emitBytes(&.{ 0x48, 0x09, 0xD0 }); // or rax, rdx
+    emitter.bindLabel(done_lbl);
+}
+
+fn emitSoftF128BinOp(emitter: *Emitter, a_off: i32, b_off: i32, dst_off: i32, op: bc.Opcode) !void {
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x85 }); // mov r8, [rbp + a_off]
+    try emitter.emitU32(@bitCast(a_off));
+    try emitter.emitBytes(&.{ 0x4C, 0x8B, 0x8D }); // mov r9, [rbp + b_off]
+    try emitter.emitU32(@bitCast(b_off));
+    try emitWideAllocDst(emitter, dst_off, 2);
+
+    // Convert a -> xmm0
+    try emitter.emitBytes(&.{ 0x4D, 0x8B, 0x18 }); // mov r11, [r8]
+    try emitter.emitBytes(&.{ 0x49, 0x8B, 0x40, 0x08 }); // mov rax, [r8 + 8]
+    try emitF128ToF64Bits(emitter);
+    try emitter.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x6E, 0xC0 }); // movq xmm0, rax
+
+    // Convert b -> xmm1
+    try emitter.emitBytes(&.{ 0x4D, 0x8B, 0x19 }); // mov r11, [r9]
+    try emitter.emitBytes(&.{ 0x49, 0x8B, 0x41, 0x08 }); // mov rax, [r9 + 8]
+    try emitF128ToF64Bits(emitter);
+    try emitter.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x6E, 0xC8 }); // movq xmm1, rax
+
+    const fop: u8 = switch (op) {
+        .fadd => 0x58,
+        .fsub => 0x5C,
+        .fmul => 0x59,
+        .fdiv => 0x5E,
+        else => unreachable,
+    };
+    try emitter.emitBytes(&.{ 0xF2, 0x0F, fop, 0xC1 }); // addsd/subsd/mulsd/divsd xmm0, xmm1
+    try emitter.emitBytes(&.{ 0x66, 0x48, 0x0F, 0x7E, 0xC0 }); // movq rax, xmm0
+    try emitF64BitsToF128(emitter);
+    try emitter.emitBytes(&.{ 0x4D, 0x89, 0x1A }); // mov [r10], r11
+    try emitter.emitBytes(&.{ 0x49, 0x89, 0x42, 0x08 }); // mov [r10 + 8], rax
+}
+
+fn emitMaskOrSext(emitter: *Emitter, flags: u8, bits: u32) !void {
+    if (bits == 0 or bits >= 64) return;
+    if ((flags & bc.FlagSigned) != 0) {
+        const sh: u8 = @intCast(64 - bits);
+        try emitter.emitBytes(&.{ 0x48, 0xC1, 0xE0, sh, 0x48, 0xC1, 0xF8, sh }); // shl/sar rax, sh
+    } else {
+        const mask: u64 = (@as(u64, 1) << @intCast(bits)) - 1;
+        try emitter.emitMovRegImm64(0xB9, mask);
+        try emitter.emitBytes(&.{ 0x48, 0x21, 0xC8 }); // and rax, rcx
+    }
+}
+
+/// Emits a valid ELF64 shared library (`.so`, `ET_DYN`, `EM_X86_64`) containing
+/// compiled position-independent `.text`, `.rodata`, `.dynsym`/`.dynstr`, `.hash`,
+/// `PT_DYNAMIC` (zero `libc.so.6` dependency), plus non-`SHF_ALLOC` `.hashed.bc` and
+/// `.hashed.meta` sections (spec §11.1, §13).
+pub fn emitHashedSharedLibSo(
+    allocator: std.mem.Allocator,
+    bc_bytes: []const u8,
+    meta_bytes: []const u8,
+) ![]u8 {
+    return emitHashedSharedLibSoWithExports(allocator, bc_bytes, meta_bytes, &.{});
+}
+
+pub fn emitHashedSharedLibSoWithExports(
+    allocator: std.mem.Allocator,
+    bc_bytes: []const u8,
+    meta_bytes: []const u8,
+    export_names: []const []const u8,
+) ![]u8 {
+    const bc_mod = elf_sections.deserializeBytecode(allocator, bc_bytes) catch {
+        const empty_mod: bc.BcModule = .{ .procs = &.{}, .consts = &.{}, .entry_proc_id = 0 };
+        return emitHashedSharedLibSoWithProcs(allocator, empty_mod, bc_bytes, meta_bytes, export_names, &.{});
+    };
+    return emitHashedSharedLibSoWithProcs(allocator, bc_mod, bc_bytes, meta_bytes, export_names, &.{});
+}
+
+pub fn emitHashedSharedLibSoWithProcs(
+    allocator: std.mem.Allocator,
+    bc_mod: bc.BcModule,
+    bc_bytes: []const u8,
+    meta_bytes: []const u8,
+    export_names: []const []const u8,
+    export_proc_ids: []const u32,
+) ![]u8 {
+    var out: std.ArrayListUnmanaged(u8) = .empty;
+    errdefer out.deinit(allocator);
+
+    // Compile bytecode procedures into position-independent x86_64 machine code in `.text`.
+    var emitter = Emitter.init(allocator, &.{});
+    emitter.source_name = "sharedlib.hbc";
+
+    const proc_labels = try allocator.alloc(usize, bc_mod.procs.len);
+    const proc_offsets = try allocator.alloc(usize, bc_mod.procs.len);
+    const proc_sizes = try allocator.alloc(usize, bc_mod.procs.len);
+    for (0..bc_mod.procs.len) |i| {
+        proc_labels[i] = try emitter.newLabel();
+        proc_offsets[i] = 0;
+        proc_sizes[i] = 0;
+    }
+
+    const sigsegv_lbl = try emitter.newLabel();
+    const panic_lbl = try emitter.newLabel();
+    emitter.bindLabel(sigsegv_lbl);
+    try emitter.emitBytes(&.{ 0x48, 0x31, 0xC0, 0xC3 }); // xor rax, rax; ret
+    emitter.bindLabel(panic_lbl);
+    try emitter.emitBytes(&.{ 0x48, 0x31, 0xC0, 0xC3 }); // xor rax, rax; ret
+
+    const fallback_off = emitter.code.items.len;
+    try emitter.emitBytes(&.{ 0x48, 0x31, 0xC0, 0xC3 }); // xor rax, rax; ret (4-byte stub for non-proc exports)
+    const fallback_sz: usize = 4;
+
+    if (bc_mod.procs.len > 0) {
+        try compileBytecodeProcs(allocator, bc_mod, &emitter, proc_labels, proc_offsets, proc_sizes, sigsegv_lbl, panic_lbl);
+    }
+
+    // Patch RIP-relative jumps and rodata addresses (rodata immediately follows .text).
+    for (emitter.rel32_patches.items) |p| {
+        const target = emitter.labels.items[p.target_label].offset orelse unreachable;
+        const rel: i32 = @intCast(@as(i64, @intCast(target)) - @as(i64, @intCast(p.offset + 4)));
+        std.mem.writeInt(i32, emitter.code.items[p.offset..][0..4], rel, .little);
+    }
+    for (emitter.pic_rodata_patches.items) |p| {
+        const target: i64 = @intCast(emitter.code.items.len + p.rodata_offset);
+        const rip: i64 = @intCast(p.offset + 4);
+        std.mem.writeInt(i32, emitter.code.items[p.offset..][0..4], @intCast(target - rip), .little);
+    }
+
+    const text_bytes = emitter.code.items;
+    const rodata_bytes = emitter.rodata.items;
+
+    // Build .dynstr and .dynsym (Elf64_Sym = 24 bytes each).
+    var dynstr: std.ArrayListUnmanaged(u8) = .empty;
+    defer dynstr.deinit(allocator);
+    try dynstr.append(allocator, 0); // index 0 = ""
+
+    var dynsym: std.ArrayListUnmanaged(u8) = .empty;
+    defer dynsym.deinit(allocator);
+    try dynsym.appendNTimes(allocator, 0, 24); // STN_UNDEF
+
+    // Layout: ELF header (64) + 2 phdrs (PT_LOAD + PT_DYNAMIC = 112) = 176 bytes.
+    const num_phdrs: u16 = 2;
+    const off_text: u64 = 64 + @as(u64, num_phdrs) * 56;
+    const off_rodata: u64 = off_text + text_bytes.len;
+    const off_dynsym_raw: u64 = off_rodata + rodata_bytes.len;
+    const dynsym_pad: usize = @intCast((8 - (off_dynsym_raw % 8)) % 8);
+    const off_dynsym: u64 = off_dynsym_raw + dynsym_pad;
+
+    // Populate .dynsym entries pointing at real compiled procedure offsets/sizes in .text.
+    var n_syms: u32 = 1;
+    if (export_names.len > 0) {
+        for (export_names, 0..) |nm, idx| {
+            var sym_off: usize = fallback_off;
+            var sym_sz: usize = fallback_sz;
+            if (idx < export_proc_ids.len and export_proc_ids[idx] < bc_mod.procs.len) {
+                const pid = export_proc_ids[idx];
+                sym_off = proc_offsets[pid];
+                sym_sz = proc_sizes[pid];
+            } else {
+                // Match by procedure name inside bc_mod.procs
+                for (bc_mod.procs, 0..) |bp, bpi| {
+                    if (std.mem.eql(u8, bp.name, nm)) {
+                        sym_off = proc_offsets[bpi];
+                        sym_sz = proc_sizes[bpi];
+                        break;
+                    }
+                } else if (bc_mod.entry_proc_id < bc_mod.procs.len) {
+                    sym_off = proc_offsets[bc_mod.entry_proc_id];
+                    sym_sz = proc_sizes[bc_mod.entry_proc_id];
+                }
+            }
+            const name_off: u32 = @intCast(dynstr.items.len);
+            try dynstr.appendSlice(allocator, nm);
+            try dynstr.append(allocator, 0);
+            try appendU32(&dynsym, allocator, name_off); // st_name
+            try dynsym.append(allocator, 0x12); // st_info = STB_GLOBAL | STT_FUNC
+            try dynsym.append(allocator, 0); // st_other = STV_DEFAULT
+            try appendU16(&dynsym, allocator, 1); // st_shndx = .text (1)
+            try appendU64(&dynsym, allocator, off_text + sym_off); // st_value
+            try appendU64(&dynsym, allocator, sym_sz); // st_size
+            n_syms += 1;
+        }
+    } else {
+        for (bc_mod.procs, 0..) |bp, bpi| {
+            const name_off: u32 = @intCast(dynstr.items.len);
+            try dynstr.appendSlice(allocator, bp.name);
+            try dynstr.append(allocator, 0);
+            try appendU32(&dynsym, allocator, name_off);
+            try dynsym.append(allocator, 0x12);
+            try dynsym.append(allocator, 0);
+            try appendU16(&dynsym, allocator, 1);
+            try appendU64(&dynsym, allocator, off_text + proc_offsets[bpi]);
+            try appendU64(&dynsym, allocator, proc_sizes[bpi]);
+            n_syms += 1;
+        }
+    }
+
+    // Minimal SysV DT_HASH (nbucket=1, nchain=n_syms)
+    var hash_sec: std.ArrayListUnmanaged(u8) = .empty;
+    defer hash_sec.deinit(allocator);
+    try appendU32(&hash_sec, allocator, 1);
+    try appendU32(&hash_sec, allocator, n_syms);
+    try appendU32(&hash_sec, allocator, if (n_syms > 1) 1 else 0);
+    try appendU32(&hash_sec, allocator, 0); // chain[0]
+    if (n_syms > 1) {
+        for (1..(n_syms - 1)) |i| {
+            try appendU32(&hash_sec, allocator, @intCast(i + 1));
+        }
+        try appendU32(&hash_sec, allocator, 0); // chain[last]
+    }
+
+    const off_dynstr: u64 = off_dynsym + dynsym.items.len;
+    const off_hash_raw: u64 = off_dynstr + dynstr.items.len;
+    const hash_pad: usize = @intCast((4 - (off_hash_raw % 4)) % 4);
+    const off_hash: u64 = off_hash_raw + hash_pad;
+    const off_dynamic_raw: u64 = off_hash + hash_sec.items.len;
+    const dyn_pad: usize = @intCast((8 - (off_dynamic_raw % 8)) % 8);
+    const off_dynamic: u64 = off_dynamic_raw + dyn_pad;
+
+    // Minimal .dynamic (zero DT_NEEDED => zero libc.so.6 dependency!)
+    var dynamic: std.ArrayListUnmanaged(u8) = .empty;
+    defer dynamic.deinit(allocator);
+    try appendU64(&dynamic, allocator, 4); // DT_HASH
+    try appendU64(&dynamic, allocator, off_hash);
+    try appendU64(&dynamic, allocator, 5); // DT_STRTAB
+    try appendU64(&dynamic, allocator, off_dynstr);
+    try appendU64(&dynamic, allocator, 6); // DT_SYMTAB
+    try appendU64(&dynamic, allocator, off_dynsym);
+    try appendU64(&dynamic, allocator, 10); // DT_STRSZ
+    try appendU64(&dynamic, allocator, dynstr.items.len);
+    try appendU64(&dynamic, allocator, 11); // DT_SYMENT
+    try appendU64(&dynamic, allocator, 24);
+    try appendU64(&dynamic, allocator, 0); // DT_NULL
+    try appendU64(&dynamic, allocator, 0);
+
+    const off_bc: u64 = off_dynamic + dynamic.items.len;
+    const off_meta: u64 = off_bc + bc_bytes.len;
+    const shstrtab = "\x00.text\x00.rodata\x00.dynsym\x00.dynstr\x00.hash\x00.dynamic\x00.hashed.bc\x00.hashed.meta\x00.shstrtab\x00";
+    const off_shstr: u64 = off_meta + meta_bytes.len;
+    const shoff_raw: u64 = off_shstr + shstrtab.len;
+    const pad: usize = @intCast((8 - (shoff_raw % 8)) % 8);
+    const shoff: u64 = shoff_raw + pad;
+
+    // ELF64 header (ET_DYN = 3, EM_X86_64 = 0x3E)
+    try out.appendSlice(allocator, &.{ 0x7F, 'E', 'L', 'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+    try appendU16(&out, allocator, 3); // ET_DYN
+    try appendU16(&out, allocator, 0x3E); // EM_X86_64
+    try appendU32(&out, allocator, 1);
+    try appendU64(&out, allocator, off_text);
+    try appendU64(&out, allocator, 64); // e_phoff
+    try appendU64(&out, allocator, shoff);
+    try appendU32(&out, allocator, 0);
+    try appendU16(&out, allocator, 64);
+    try appendU16(&out, allocator, 56);
+    try appendU16(&out, allocator, num_phdrs); // PT_LOAD + PT_DYNAMIC
+    try appendU16(&out, allocator, 64);
+    try appendU16(&out, allocator, 10); // NULL, .text, .rodata, .dynsym, .dynstr, .hash, .dynamic, .hashed.bc, .hashed.meta, .shstrtab
+    try appendU16(&out, allocator, 9); // e_shstrndx
+
+    // Phdr 0: PT_LOAD covering .text/.rodata/.dynsym/.dynstr/.hash/.dynamic (PF_R | PF_X = 5).
+    // .hashed.bc and .hashed.meta are NOT mapped into RAM!
+    try appendU32(&out, allocator, 1); // PT_LOAD
+    try appendU32(&out, allocator, 5); // PF_R | PF_X
+    try appendU64(&out, allocator, 0);
+    try appendU64(&out, allocator, 0);
+    try appendU64(&out, allocator, 0);
+    try appendU64(&out, allocator, off_bc);
+    try appendU64(&out, allocator, off_bc);
+    try appendU64(&out, allocator, 0x1000);
+
+    // Phdr 1: PT_DYNAMIC (PF_R = 4)
+    try appendU32(&out, allocator, 2); // PT_DYNAMIC
+    try appendU32(&out, allocator, 4); // PF_R
+    try appendU64(&out, allocator, off_dynamic);
+    try appendU64(&out, allocator, off_dynamic);
+    try appendU64(&out, allocator, off_dynamic);
+    try appendU64(&out, allocator, dynamic.items.len);
+    try appendU64(&out, allocator, dynamic.items.len);
+    try appendU64(&out, allocator, 8);
+
+    try out.appendSlice(allocator, text_bytes);
+    try out.appendSlice(allocator, rodata_bytes);
+    try out.appendNTimes(allocator, 0, dynsym_pad);
+    try out.appendSlice(allocator, dynsym.items);
+    try out.appendSlice(allocator, dynstr.items);
+    try out.appendNTimes(allocator, 0, hash_pad);
+    try out.appendSlice(allocator, hash_sec.items);
+    try out.appendNTimes(allocator, 0, dyn_pad);
+    try out.appendSlice(allocator, dynamic.items);
+    try out.appendSlice(allocator, bc_bytes);
+    try out.appendSlice(allocator, meta_bytes);
+    try out.appendSlice(allocator, shstrtab);
+    try out.appendNTimes(allocator, 0, pad);
+
+    const emitSoShdr = struct {
+        fn f(o: *std.ArrayListUnmanaged(u8), a: std.mem.Allocator, nm: u32, ty: u32, fl: u64, ad: u64, of: u64, sz: u64, link: u32, info: u32, align_v: u64, entsize: u64) !void {
+            try appendU32(o, a, nm);
+            try appendU32(o, a, ty);
+            try appendU64(o, a, fl);
+            try appendU64(o, a, ad);
+            try appendU64(o, a, of);
+            try appendU64(o, a, sz);
+            try appendU32(o, a, link);
+            try appendU32(o, a, info);
+            try appendU64(o, a, align_v);
+            try appendU64(o, a, entsize);
+        }
+    }.f;
+
+    try emitSoShdr(&out, allocator, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0); // 0: NULL
+    try emitSoShdr(&out, allocator, 1, 1, 6, off_text, off_text, text_bytes.len, 0, 0, 16, 0); // 1: .text
+    try emitSoShdr(&out, allocator, 7, 1, 2, off_rodata, off_rodata, rodata_bytes.len, 0, 0, 1, 0); // 2: .rodata
+    try emitSoShdr(&out, allocator, 15, 11, 2, off_dynsym, off_dynsym, dynsym.items.len, 4, 1, 8, 24); // 3: .dynsym
+    try emitSoShdr(&out, allocator, 23, 3, 2, off_dynstr, off_dynstr, dynstr.items.len, 0, 0, 1, 0); // 4: .dynstr
+    try emitSoShdr(&out, allocator, 31, 5, 2, off_hash, off_hash, hash_sec.items.len, 3, 0, 4, 4); // 5: .hash
+    try emitSoShdr(&out, allocator, 37, 6, 2, off_dynamic, off_dynamic, dynamic.items.len, 4, 0, 8, 16); // 6: .dynamic
+    try emitSoShdr(&out, allocator, 46, 1, 0, 0, off_bc, bc_bytes.len, 0, 0, 1, 0); // 7: .hashed.bc (sh_flags=0!)
+    try emitSoShdr(&out, allocator, 57, 1, 0, 0, off_meta, meta_bytes.len, 0, 0, 1, 0); // 8: .hashed.meta (sh_flags=0!)
+    try emitSoShdr(&out, allocator, 70, 3, 0, 0, off_shstr, shstrtab.len, 0, 0, 1, 0); // 9: .shstrtab
+
+    return try out.toOwnedSlice(allocator);
 }
 
 test "compile Hello World to valid Linux x86_64 ELF64 binary" {
@@ -2333,7 +3984,7 @@ test "compile Hello World to valid Linux x86_64 ELF64 binary" {
     var err_aw: std.Io.Writer.Allocating = .init(alloc);
     defer err_aw.deinit();
 
-    const elf = try compileModuleToElf64(alloc, &mod, &out_aw.writer, &err_aw.writer);
+    const elf = try compileModuleToElf64(alloc, &mod, &out_aw.writer, &err_aw.writer, null);
     try std.testing.expectEqualStrings("\x7FELF", elf[0..4]);
     try std.testing.expectEqual(@as(u8, 2), elf[4]); // 64-bit
     try std.testing.expectEqual(@as(u16, 0x3E), std.mem.readInt(u16, elf[18..20], .little)); // x86_64
@@ -2343,4 +3994,33 @@ test "compile Hello World to valid Linux x86_64 ELF64 binary" {
     try std.testing.expect(std.mem.indexOf(u8, elf, ".debug_line") != null);
     try std.testing.expect(std.mem.indexOf(u8, elf, ".debug_abbrev") != null);
     try std.testing.expect(std.mem.indexOf(u8, elf, ".symtab") != null);
+}
+
+test "compile bytecode module to native x86_64 ELF64 and emit non-SHF_ALLOC .so" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const code = [_]bc.Inst{
+        .{ .op = .load_const, .dst = 0, .imm = 0 },
+        .{ .op = .load_const, .dst = 1, .imm = 1 },
+        .{ .op = .iadd, .dst = 2, .a = 0, .b = 1, .aux = 64 },
+        .{ .op = .imask, .dst = 2, .a = 2, .aux = 7 },
+        .{ .op = .ret, .a = 2 },
+    };
+    const consts = [_]bc.ConstEntry{ .{ .int_val = 127 }, .{ .int_val = 5 } };
+    const procs = [_]bc.BcProc{.{ .id = 0, .name = "__entry", .param_count = 0, .reg_count = 3, .code = &code }};
+    const bc_mod: bc.BcModule = .{ .procs = &procs, .consts = &consts, .entry_proc_id = 0 };
+
+    const native = try compileBytecodeToElf64(alloc, bc_mod);
+    try std.testing.expectEqualStrings("\x7FELF", native[0..4]);
+    try std.testing.expectEqual(@as(u16, 0x3E), std.mem.readInt(u16, native[18..20], .little));
+
+    const bc_bytes = try elf_sections.serializeBytecode(alloc, bc_mod, true);
+    const meta_bytes = try elf_sections.serializeMeta(alloc, .{ .module_name = "hashed_std" });
+    const so_bytes = try emitHashedSharedLibSo(alloc, bc_bytes, meta_bytes);
+    try std.testing.expectEqual(@as(u16, 3), std.mem.readInt(u16, so_bytes[16..18], .little)); // ET_DYN
+    const secs = try elf_sections.extractHashedSections(so_bytes);
+    try std.testing.expect(secs.bc != null);
+    try std.testing.expect(secs.meta != null);
 }

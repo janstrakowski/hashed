@@ -17,7 +17,7 @@ pub const Tag = enum {
     interp_start,
     interp_end,
 
-    // Keywords
+    // Keywords (contextual)
     kw_const,
     kw_var,
     kw_set,
@@ -37,12 +37,16 @@ pub const Tag = enum {
     kw_panic,
     kw_link,
     kw_include,
+    kw_nostdlib,
     kw_or,
     kw_and,
     kw_not,
     kw_xor,
     kw_true,
     kw_false,
+
+    // Drop placeholder '_'
+    drop_token,
 
     // Operators
     star,
@@ -61,6 +65,8 @@ pub const Tag = enum {
     bang,
     caret,
     dot,
+    dot_colon,
+    colon_colon,
     amp,
 
     // Punctuation
@@ -136,25 +142,78 @@ pub const Lexer = struct {
         return c;
     }
 
-    fn skipWhitespaceAndComments(self: *Lexer) void {
+    pub fn isWord(tag: Tag) bool {
+        return switch (tag) {
+            .ident,
+            .kw_const,
+            .kw_var,
+            .kw_set,
+            .kw_loop,
+            .kw_if,
+            .kw_else,
+            .kw_return,
+            .kw_break,
+            .kw_continue,
+            .kw_escape,
+            .kw_build,
+            .kw_proc,
+            .kw_logic,
+            .kw_check,
+            .kw_assert,
+            .kw_fail,
+            .kw_panic,
+            .kw_link,
+            .kw_include,
+            .kw_nostdlib,
+            .kw_or,
+            .kw_and,
+            .kw_not,
+            .kw_xor,
+            .kw_true,
+            .kw_false,
+            => true,
+            else => false,
+        };
+    }
+
+    fn skipWhitespaceAndComments(self: *Lexer) !void {
         while (self.index < self.source.len) {
-            const c = self.source[self.index];
-            switch (c) {
-                ' ', '\t', '\r', '\n' => {
-                    _ = self.advance();
-                },
-                '/' => {
-                    if (self.peekAt(1) == '/') {
-                        while (self.peek()) |cc| {
-                            _ = self.advance();
-                            if (cc == '\n') break;
-                        }
-                    } else {
-                        break;
-                    }
-                },
-                else => break,
+            if (decodeUtf8At(self.source, self.index)) |decoded| {
+                if (isUnicodeWhiteSpace(decoded.cp)) {
+                    for (0..decoded.len) |_| _ = self.advance();
+                    continue;
+                }
             }
+            const c = self.source[self.index];
+            if (c == '/') {
+                if (self.peekAt(1) == '/') {
+                    while (self.peek()) |cc| {
+                        _ = self.advance();
+                        if (cc == '\n') break;
+                    }
+                    continue;
+                } else if (self.peekAt(1) == '*') {
+                    _ = self.advance(); // /
+                    _ = self.advance(); // *
+                    var depth: usize = 1;
+                    while (depth > 0) {
+                        const cc = self.peek() orelse return error.UnterminatedBlockComment;
+                        if (cc == '/' and self.peekAt(1) == '*') {
+                            _ = self.advance();
+                            _ = self.advance();
+                            depth += 1;
+                        } else if (cc == '*' and self.peekAt(1) == '/') {
+                            _ = self.advance();
+                            _ = self.advance();
+                            depth -= 1;
+                        } else {
+                            _ = self.advance();
+                        }
+                    }
+                    continue;
+                }
+            }
+            break;
         }
     }
 
@@ -174,7 +233,7 @@ pub const Lexer = struct {
             return self.lexStringChunk();
         }
 
-        self.skipWhitespaceAndComments();
+        try self.skipWhitespaceAndComments();
 
         const start = self.index;
         const line = self.line;
@@ -214,7 +273,10 @@ pub const Lexer = struct {
                 _ = self.advance();
                 break :blk .arrow;
             } else .minus,
-            ':' => .colon,
+            ':' => if (self.peek() == ':') blk: {
+                _ = self.advance();
+                break :blk .colon_colon;
+            } else .colon,
             ';' => .semicolon,
             ',' => .comma,
             '(' => .l_paren,
@@ -222,7 +284,10 @@ pub const Lexer = struct {
             '[' => .l_bracket,
             ']' => .r_bracket,
             '^' => .caret,
-            '.' => .dot,
+            '.' => if (self.peek() == ':') blk: {
+                _ = self.advance();
+                break :blk .dot_colon;
+            } else .dot,
             '&' => .amp,
             '{' => blk: {
                 if (self.interp_stack.items.len > 0) {
@@ -349,6 +414,9 @@ pub const Lexer = struct {
                                 }
                                 if (self.peek() == 'p') {
                                     _ = self.advance(); // p
+                                    if (self.peek() == '+' or self.peek() == '-') {
+                                        _ = self.advance();
+                                    }
                                     while (self.peek()) |d| {
                                         if (isUpperHexDigit(d)) {
                                             _ = self.advance();
@@ -383,6 +451,9 @@ pub const Lexer = struct {
                     }
                     if (self.peek() == 'e') {
                         _ = self.advance(); // e (lowercase only)
+                        if (self.peek() == '+' or self.peek() == '-') {
+                            _ = self.advance();
+                        }
                         while (self.peek()) |d| {
                             if (std.ascii.isDigit(d)) {
                                 _ = self.advance();
@@ -405,8 +476,9 @@ pub const Lexer = struct {
             }
         }
         const text = self.source[start..self.index];
+        const tag: Tag = if (std.mem.eql(u8, text, "_")) .drop_token else keywordTag(text);
         return .{
-            .tag = keywordTag(text),
+            .tag = tag,
             .start = start,
             .end = self.index,
             .line = line,
@@ -415,6 +487,7 @@ pub const Lexer = struct {
     }
 
     pub fn tokenizeAll(allocator: std.mem.Allocator, source: []const u8) ![]Token {
+        if (!std.unicode.utf8ValidateSlice(source)) return error.InvalidUtf8;
         var lexer = Lexer.init(allocator, source);
         defer lexer.deinit();
         var tokens: std.ArrayListUnmanaged(Token) = .empty;
@@ -458,6 +531,7 @@ pub fn keywordTag(text: []const u8) Tag {
         .{ "panic", .kw_panic },
         .{ "link", .kw_link },
         .{ "include", .kw_include },
+        .{ "nostdlib", .kw_nostdlib },
         .{ "or", .kw_or },
         .{ "and", .kw_and },
         .{ "not", .kw_not },
@@ -479,6 +553,21 @@ fn decodeUtf8At(src: []const u8, index: usize) ?DecodedUtf8 {
     if (index + seq_len > src.len) return null;
     const cp = std.unicode.utf8Decode(src[index .. index + seq_len]) catch return null;
     return .{ .cp = cp, .len = seq_len };
+}
+
+/// Checks Unicode White_Space binary property (spec §3.1).
+pub fn isUnicodeWhiteSpace(cp: u21) bool {
+    return (cp >= 0x0009 and cp <= 0x000D) or
+        cp == 0x0020 or
+        cp == 0x0085 or
+        cp == 0x00A0 or
+        cp == 0x1680 or
+        (cp >= 0x2000 and cp <= 0x200A) or
+        cp == 0x2028 or
+        cp == 0x2029 or
+        cp == 0x202F or
+        cp == 0x205F or
+        cp == 0x3000;
 }
 
 /// Checks Unicode XID_Start (ASCII fast-path + common Unicode letter blocks).
@@ -639,4 +728,37 @@ test "lex unicode identifier and keywords" {
     for (tags, tokens) |expected_tag, tok| {
         try std.testing.expectEqual(expected_tag, tok.tag);
     }
+}
+
+test "lex nested block comments, drop token, ::, .:, unicode whitespace, nostdlib" {
+    const src = "/* outer /* inner */ still comment */\u{00A0}_ _a __x T::c v.:c nostdlib";
+    const tokens = try Lexer.tokenizeAll(std.testing.allocator, src);
+    defer std.testing.allocator.free(tokens);
+
+    const expected = [_]Tag{
+        .drop_token,
+        .ident,
+        .ident,
+        .ident,
+        .colon_colon,
+        .ident,
+        .ident,
+        .dot_colon,
+        .ident,
+        .kw_nostdlib,
+        .eof,
+    };
+    try std.testing.expectEqual(expected.len, tokens.len);
+    for (expected, tokens) |exp, tok| {
+        try std.testing.expectEqual(exp, tok.tag);
+    }
+
+    try std.testing.expectError(
+        error.UnterminatedBlockComment,
+        Lexer.tokenizeAll(std.testing.allocator, "/* outer /* inner */"),
+    );
+    try std.testing.expectError(
+        error.InvalidUtf8,
+        Lexer.tokenizeAll(std.testing.allocator, "\xff\xfe"),
+    );
 }

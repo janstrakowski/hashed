@@ -17,6 +17,18 @@ pub fn build(b: *std.Build) void {
     });
 
     b.installArtifact(exe);
+    b.installFile("binfmt/hashed.conf", "share/binfmt.d/hashed.conf");
+
+    // Compile core zero-libc std directory module into zig-out/lib/libhashed_std.so (non-SHF_ALLOC .hashed.bc/.meta).
+    const stdlib_cmd = b.addRunArtifact(exe);
+    stdlib_cmd.addArg("sharedlib");
+    stdlib_cmd.addDirectoryArg(b.path("std"));
+    stdlib_cmd.addArg("-o");
+    const stdlib_so = stdlib_cmd.addOutputFileArg("libhashed_std.so");
+    const install_stdlib = b.addInstallFile(stdlib_so, "lib/libhashed_std.so");
+    const stdlib_step = b.step("stdlib", "Build libhashed_std.so");
+    stdlib_step.dependOn(&install_stdlib.step);
+    b.getInstallStep().dependOn(&install_stdlib.step);
 
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());

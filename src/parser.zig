@@ -65,13 +65,28 @@ pub const Parser = struct {
         return self.advance();
     }
 
+    /// Accepts an identifier or any contextual keyword in positions where keywords have no special meaning.
+    fn expectWord(self: *Parser, msg: []const u8) ParseError!lexer.Token {
+        if (!lexer.Lexer.isWord(self.peek().tag)) {
+            return self.fail(msg, error.ExpectedIdentifier);
+        }
+        return self.advance();
+    }
+
     fn allocExpr(self: *Parser, value: ast.Expr) ParseError!*ast.Expr {
         const node = try self.allocator.create(ast.Expr);
         node.* = value;
         return node;
     }
 
+    fn allocType(self: *Parser, value: ast.TypeExpr) ParseError!*ast.TypeExpr {
+        const node = try self.allocator.create(ast.TypeExpr);
+        node.* = value;
+        return node;
+    }
+
     pub fn parseProgram(self: *Parser) ParseError!ast.Program {
+        var nostdlib = false;
         var links: std.ArrayListUnmanaged(ast.LibDirective) = .empty;
         var includes: std.ArrayListUnmanaged(ast.LibDirective) = .empty;
         var build_blocks: std.ArrayListUnmanaged(*ast.Expr) = .empty;
@@ -80,6 +95,12 @@ pub const Parser = struct {
         while (self.peek().tag != .eof) {
             if (self.peek().tag == .semicolon) {
                 _ = self.advance();
+                continue;
+            }
+            if (self.peek().tag == .kw_nostdlib) {
+                _ = self.advance();
+                nostdlib = true;
+                if (self.peek().tag == .semicolon) _ = self.advance();
                 continue;
             }
             if (self.peek().tag == .kw_link or self.peek().tag == .kw_include) {
@@ -105,6 +126,7 @@ pub const Parser = struct {
         }
 
         return .{
+            .nostdlib = nostdlib,
             .links = try links.toOwnedSlice(self.allocator),
             .includes = try includes.toOwnedSlice(self.allocator),
             .build_blocks = try build_blocks.toOwnedSlice(self.allocator),
@@ -134,7 +156,7 @@ pub const Parser = struct {
             }
             return try buf.toOwnedSlice(self.allocator);
         }
-        if (tok.tag == .ident) {
+        if (lexer.Lexer.isWord(tok.tag)) {
             _ = self.advance();
             return tok.slice(self.source);
         }
@@ -147,11 +169,10 @@ pub const Parser = struct {
         return self.allocExpr(.{ .build_block = body });
     }
 
-    fn parseBlock(self: *Parser) ParseError!*ast.Expr {
-        _ = try self.expect(.l_brace, "expected '{'");
+    fn parseBlockBody(self: *Parser, end_tag: lexer.Tag) ParseError!*ast.Expr {
         var items: std.ArrayListUnmanaged(*ast.Expr) = .empty;
 
-        while (self.peek().tag != .r_brace and self.peek().tag != .eof) {
+        while (self.peek().tag != end_tag and self.peek().tag != .eof) {
             if (self.peek().tag == .semicolon) {
                 _ = self.advance();
                 continue;
@@ -160,19 +181,26 @@ pub const Parser = struct {
             try items.append(self.allocator, item);
             if (self.peek().tag == .semicolon) {
                 _ = self.advance();
-            } else if (self.peek().tag != .r_brace) {
-                return self.fail("expected ';' or '}' in block", error.UnexpectedToken);
+            } else if (self.peek().tag != end_tag) {
+                return self.fail("expected ';' or closing brace in block", error.UnexpectedToken);
             }
         }
 
-        _ = try self.expect(.r_brace, "expected '}'");
         return self.allocExpr(.{ .block = try items.toOwnedSlice(self.allocator) });
     }
 
+    fn parseBlock(self: *Parser) ParseError!*ast.Expr {
+        _ = try self.expect(.l_brace, "expected '{'");
+        const blk_expr = try self.parseBlockBody(.r_brace);
+        _ = try self.expect(.r_brace, "expected '}'");
+        return blk_expr;
+    }
+
+    /// Parses a statement or expression (Level 10).
     pub fn parseExpr(self: *Parser) ParseError!*ast.Expr {
         switch (self.peek().tag) {
-            .kw_const => return self.parseConstDecl(),
-            .kw_var => return self.parseVarDecl(),
+            .kw_const => return self.parseDecl(.@"const"),
+            .kw_var => return self.parseDecl(.@"var"),
             .kw_set => return self.parseSetAssign(),
             .kw_return => return self.parseReturn(),
             .kw_break => return self.parseBreak(),
@@ -186,287 +214,356 @@ pub const Parser = struct {
             else => {},
         }
 
-        // Plain assignment outside struct literals: ident = expr OR ident, ident, ... = expr
-        if (self.peek().tag == .ident and self.peekAt(1).tag == .eq) {
-            const name_tok = self.advance();
-            _ = self.advance(); // '='
-            const value = try self.parseExpr();
-            return self.allocExpr(.{ .assign = .{
-                .name = name_tok.slice(self.source),
-                .value = value,
-            } });
+        // Try AssignStmt: AssignTarget { ',' AssignTarget } '=' Expr
+        if (try self.tryParseAssignStmt()) |assign_expr| {
+            return assign_expr;
         }
-        if (self.isMultiAssignStart()) {
-            var names: std.ArrayListUnmanaged([]const u8) = .empty;
-            try names.append(self.allocator, self.advance().slice(self.source));
-            while (self.peek().tag == .comma) {
+
+        return self.parseCheck();
+    }
+
+    fn tryParseAssignStmt(self: *Parser) ParseError!?*ast.Expr {
+        const saved_pos = self.pos;
+        const saved_err = self.error_msg;
+        const saved_line = self.error_line;
+        const saved_col = self.error_col;
+
+        // Quick reject if starting token cannot start an AssignTarget.
+        const first_tag = self.peek().tag;
+        if (first_tag != .drop_token and
+            first_tag != .ident and
+            first_tag != .l_paren and
+            first_tag != .kw_else and
+            first_tag != .kw_link and
+            first_tag != .kw_include and
+            first_tag != .kw_nostdlib)
+        {
+            return null;
+        }
+
+        var targets: std.ArrayListUnmanaged(ast.AssignTarget) = .empty;
+        while (true) {
+            if (self.peek().tag == .drop_token) {
                 _ = self.advance();
-                const name_tok = try self.expect(.ident, "expected identifier in multi-assignment");
-                try names.append(self.allocator, name_tok.slice(self.source));
-            }
-            _ = try self.expect(.eq, "expected '=' in multi-assignment");
-            const value = try self.parseExpr();
-            return self.allocExpr(.{ .multi_assign = .{
-                .names = try names.toOwnedSlice(self.allocator),
-                .value = value,
-            } });
-        }
-
-        return self.parseOrXor();
-    }
-
-    fn isMultiAssignStart(self: *const Parser) bool {
-        var i = self.pos;
-        if (self.tokens[i].tag != .ident) return false;
-        i += 1;
-        if (i >= self.tokens.len or self.tokens[i].tag != .comma) return false;
-        while (i < self.tokens.len and self.tokens[i].tag == .comma) {
-            i += 1;
-            if (i >= self.tokens.len or self.tokens[i].tag != .ident) return false;
-            i += 1;
-        }
-        return i < self.tokens.len and self.tokens[i].tag == .eq;
-    }
-
-    /// Parses a type expression slice up to '=' (or terminator), including procedure types `a, b -> c, d`.
-    fn parseTypeAnnotation(self: *Parser) ParseError![]const u8 {
-        const start_tok = self.peek();
-        var end_idx = start_tok.end;
-        var paren_depth: usize = 0;
-
-        // Allow higher-order comptime type expression `! expr`
-        if (self.peek().tag == .bang) {
-            end_idx = self.advance().end; // '!'
-            if (self.peek().tag == .ident) {
-                end_idx = self.advance().end;
-            } else if (self.peek().tag == .l_paren) {
-                paren_depth = 1;
-                end_idx = self.advance().end;
-                while (paren_depth > 0 and self.peek().tag != .eof) {
-                    const t = self.advance();
-                    end_idx = t.end;
-                    if (t.tag == .l_paren) paren_depth += 1;
-                    if (t.tag == .r_paren) paren_depth -= 1;
-                }
+                try targets.append(self.allocator, .drop);
             } else {
-                return self.fail("expected type expression after '!'", error.UnexpectedToken);
+                const target_expr = self.parsePostfix() catch {
+                    self.pos = saved_pos;
+                    self.error_msg = saved_err;
+                    self.error_line = saved_line;
+                    self.error_col = saved_col;
+                    return null;
+                };
+                try targets.append(self.allocator, .{ .expr = target_expr });
             }
-            // Optional call suffix on `! foo(T)`
-            if (self.peek().tag == .l_paren) {
-                paren_depth = 1;
-                end_idx = self.advance().end;
-                while (paren_depth > 0 and self.peek().tag != .eof) {
-                    const t = self.advance();
-                    end_idx = t.end;
-                    if (t.tag == .l_paren) paren_depth += 1;
-                    if (t.tag == .r_paren) paren_depth -= 1;
-                }
-            }
-            return self.source[start_tok.start..end_idx];
-        }
-        if (self.peek().tag == .amp) {
-            end_idx = self.advance().end;
-        }
-        if (self.peek().tag == .l_paren) {
-            paren_depth = 1;
-            end_idx = self.advance().end;
-            while (paren_depth > 0 and self.peek().tag != .eof) {
-                const t = self.advance();
-                end_idx = t.end;
-                if (t.tag == .l_paren) paren_depth += 1;
-                if (t.tag == .r_paren) paren_depth -= 1;
-            }
-        } else if (self.peek().tag == .ident) {
-            end_idx = self.advance().end;
-            // Allow type-procedure call syntax: `List(int)`, `Map(string, int)`
-            if (self.peek().tag == .l_paren) {
-                paren_depth = 1;
-                end_idx = self.advance().end;
-                while (paren_depth > 0 and self.peek().tag != .eof) {
-                    const t = self.advance();
-                    end_idx = t.end;
-                    if (t.tag == .l_paren) paren_depth += 1;
-                    if (t.tag == .r_paren) paren_depth -= 1;
-                }
-            }
-        } else {
-            return self.fail("expected type name after ':'", error.UnexpectedToken);
-        }
-
-        // Allow slice `a[]`, fixed-size array `a[n]`, and multi-item pointer `a[&]` suffixes
-        while (self.peek().tag == .l_bracket) {
-            end_idx = self.advance().end; // '['
-            while (self.peek().tag != .r_bracket and self.peek().tag != .eof) {
-                end_idx = self.advance().end;
-            }
-            if (self.peek().tag == .r_bracket) {
-                end_idx = self.advance().end;
-            } else {
-                return self.fail("expected ']' in type annotation", error.UnexpectedToken);
-            }
-        }
-
-        // Allow procedure type suffix: `, T...` and/or `-> R1, R2...`
-        while (self.peek().tag == .comma and self.peekAt(1).tag == .ident) {
-            // Only consume comma-separated types if followed by `->`
-            var look = self.pos;
-            var found_arrow = false;
-            while (look < self.tokens.len) : (look += 1) {
-                const tag = self.tokens[look].tag;
-                if (tag == .arrow) {
-                    found_arrow = true;
-                    break;
-                }
-                if (tag == .eq or tag == .semicolon or tag == .r_brace or tag == .eof) break;
-            }
-            if (!found_arrow) break;
-            _ = self.advance(); // ','
-            end_idx = self.advance().end; // ident
-        }
-
-        if (self.peek().tag == .arrow) {
-            end_idx = self.advance().end; // '->'
-            while (self.peek().tag == .ident) {
-                end_idx = self.advance().end;
-                if (self.peek().tag == .colon and self.peekAt(1).tag == .ident) {
-                    _ = self.advance();
-                    end_idx = self.advance().end;
-                }
-                if (self.peek().tag == .comma) {
-                    _ = self.advance();
-                } else {
-                    break;
-                }
-            }
-        }
-
-        return self.source[start_tok.start..end_idx];
-    }
-
-    fn parseConstDecl(self: *Parser) ParseError!*ast.Expr {
-        _ = try self.expect(.kw_const, "expected 'const'");
-        const first_tok = try self.expect(.ident, "expected identifier after 'const'");
-        if (self.peek().tag == .comma) {
-            var names: std.ArrayListUnmanaged([]const u8) = .empty;
-            try names.append(self.allocator, first_tok.slice(self.source));
-            while (self.peek().tag == .comma) {
+            if (self.peek().tag == .comma) {
                 _ = self.advance();
-                const name_tok = try self.expect(.ident, "expected identifier in multi-const declaration");
-                try names.append(self.allocator, name_tok.slice(self.source));
+                continue;
             }
-            _ = try self.expect(.eq, "const declaration requires '= value'");
-            const value = try self.parseExpr();
-            return self.allocExpr(.{ .multi_const_decl = .{
-                .names = try names.toOwnedSlice(self.allocator),
-                .value = value,
-            } });
+            break;
         }
-        var type_name: ?[]const u8 = null;
-        if (self.peek().tag == .colon) {
-            _ = self.advance();
-            type_name = try self.parseTypeAnnotation();
+
+        if (self.peek().tag != .eq) {
+            // Not an assignment; backtrack and parse as expression.
+            self.pos = saved_pos;
+            self.error_msg = saved_err;
+            self.error_line = saved_line;
+            self.error_col = saved_col;
+            return null;
         }
-        _ = try self.expect(.eq, "const declaration requires '= value'");
+
+        _ = self.advance(); // '='
         const value = try self.parseExpr();
-        return self.allocExpr(.{ .const_decl = .{
-            .name = first_tok.slice(self.source),
-            .type_name = type_name,
+        return try self.allocExpr(.{ .assign = .{
+            .targets = try targets.toOwnedSlice(self.allocator),
             .value = value,
         } });
     }
 
-    fn parseVarDecl(self: *Parser) ParseError!*ast.Expr {
-        _ = try self.expect(.kw_var, "expected 'var'");
-        const first_tok = try self.expect(.ident, "expected identifier after 'var'");
-        if (self.peek().tag == .comma) {
-            var names: std.ArrayListUnmanaged([]const u8) = .empty;
-            try names.append(self.allocator, first_tok.slice(self.source));
-            while (self.peek().tag == .comma) {
-                _ = self.advance();
-                const name_tok = try self.expect(.ident, "expected identifier in multi-var declaration");
-                try names.append(self.allocator, name_tok.slice(self.source));
-            }
-            _ = try self.expect(.eq, "multi-var declaration requires '= value'");
-            const value = try self.parseExpr();
-            return self.allocExpr(.{ .multi_var_decl = .{
-                .names = try names.toOwnedSlice(self.allocator),
-                .value = value,
-            } });
+    fn parseBindTarget(self: *Parser) ParseError!ast.BindTarget {
+        var name: ?[]const u8 = null;
+        if (self.peek().tag == .drop_token) {
+            _ = self.advance();
+            name = null;
+        } else {
+            const tok = try self.expectWord("expected identifier or '_' in declaration");
+            name = tok.slice(self.source);
         }
-        var type_name: ?[]const u8 = null;
+        var type_expr: ?*ast.TypeExpr = null;
         if (self.peek().tag == .colon) {
             _ = self.advance();
-            type_name = try self.parseTypeAnnotation();
+            type_expr = try self.parseTypeExpr();
+        }
+        return .{ .name = name, .type_expr = type_expr };
+    }
+
+    fn parseDecl(self: *Parser, kind: ast.DeclKind) ParseError!*ast.Expr {
+        _ = self.advance(); // 'const' or 'var'
+        var targets: std.ArrayListUnmanaged(ast.BindTarget) = .empty;
+        try targets.append(self.allocator, try self.parseBindTarget());
+        while (self.peek().tag == .comma) {
+            _ = self.advance();
+            try targets.append(self.allocator, try self.parseBindTarget());
         }
         var value: ?*ast.Expr = null;
         if (self.peek().tag == .eq) {
             _ = self.advance();
             value = try self.parseExpr();
+        } else if (targets.items.len == 1 and targets.items[0].type_expr == null) {
+            return self.fail(
+                if (kind == .@"const")
+                    "const declaration must have a type annotation or an initial value"
+                else
+                    "var declaration must have a type annotation or an initial value",
+                error.InvalidVarDecl,
+            );
         }
-        if (type_name == null and value == null) {
-            return self.fail("var declaration must have a type annotation or an initial value", error.InvalidVarDecl);
-        }
-        return self.allocExpr(.{ .var_decl = .{
-            .name = first_tok.slice(self.source),
-            .type_name = type_name,
+        return self.allocExpr(.{ .decl = .{
+            .kind = kind,
+            .targets = try targets.toOwnedSlice(self.allocator),
             .value = value,
         } });
     }
 
     fn parseSetAssign(self: *Parser) ParseError!*ast.Expr {
         _ = try self.expect(.kw_set, "expected 'set'");
-        const first_tok = try self.expect(.ident, "expected identifier after 'set'");
-        if (self.peek().tag == .comma) {
-            var names: std.ArrayListUnmanaged([]const u8) = .empty;
-            try names.append(self.allocator, first_tok.slice(self.source));
-            while (self.peek().tag == .comma) {
+        var targets: std.ArrayListUnmanaged(ast.AssignTarget) = .empty;
+        while (true) {
+            if (self.peek().tag == .drop_token) {
                 _ = self.advance();
-                const name_tok = try self.expect(.ident, "expected identifier in multi-set assignment");
-                try names.append(self.allocator, name_tok.slice(self.source));
+                try targets.append(self.allocator, .drop);
+            } else {
+                const target_expr = try self.parsePostfix();
+                try targets.append(self.allocator, .{ .expr = target_expr });
             }
-            _ = try self.expect(.eq, "expected '=' in set assignment");
-            const value = try self.parseExpr();
-            return self.allocExpr(.{ .multi_assign = .{
-                .names = try names.toOwnedSlice(self.allocator),
-                .value = value,
-            } });
+            if (self.peek().tag == .comma) {
+                _ = self.advance();
+                continue;
+            }
+            break;
         }
         _ = try self.expect(.eq, "expected '=' in set assignment");
         const value = try self.parseExpr();
         return self.allocExpr(.{ .assign = .{
-            .name = first_tok.slice(self.source),
+            .targets = try targets.toOwnedSlice(self.allocator),
             .value = value,
         } });
     }
 
+    /// Parses a TypeExpr per spec §4:
+    ///   TypeExpr    = ProcType | PostfixType ;
+    ///   ProcType    = TypeList '->' ReturnSpec ;
+    ///   PostfixType = PrimaryType { '::' Ident | '(' [ ArgList ] ')' | '[' [ Expr | '&' ] ']' } ;
+    ///   PrimaryType = '&' TypeExpr | '!' Expr | '(' TypeExpr ')' | Ident ;
+    pub fn parseTypeExpr(self: *Parser) ParseError!*ast.TypeExpr {
+        const first = try self.parsePostfixType();
+        if (self.peek().tag == .arrow) {
+            _ = self.advance(); // '->'
+            const params = try self.allocator.alloc(*ast.TypeExpr, 1);
+            params[0] = first;
+            const returns = try self.parseReturnSpec();
+            return self.allocType(.{ .proc_type = .{
+                .params = params,
+                .returns = returns,
+            } });
+        }
+
+        // Check for multi-param proc type `T1, T2 -> R1, R2` using backtracking.
+        if (self.peek().tag == .comma) {
+            const saved_pos = self.pos;
+            const saved_err = self.error_msg;
+            const saved_line = self.error_line;
+            const saved_col = self.error_col;
+
+            var params: std.ArrayListUnmanaged(*ast.TypeExpr) = .empty;
+            try params.append(self.allocator, first);
+            var ok = true;
+            while (self.peek().tag == .comma) {
+                _ = self.advance();
+                const next_t = self.parsePostfixType() catch {
+                    ok = false;
+                    break;
+                };
+                try params.append(self.allocator, next_t);
+            }
+            if (ok and self.peek().tag == .arrow) {
+                _ = self.advance(); // '->'
+                const returns = try self.parseReturnSpec();
+                return self.allocType(.{ .proc_type = .{
+                    .params = try params.toOwnedSlice(self.allocator),
+                    .returns = returns,
+                } });
+            }
+            // Restore; comma belongs to enclosing construct (e.g. `const a: T, b: U = ...`).
+            self.pos = saved_pos;
+            self.error_msg = saved_err;
+            self.error_line = saved_line;
+            self.error_col = saved_col;
+        }
+
+        return first;
+    }
+
+    fn parsePostfixType(self: *Parser) ParseError!*ast.TypeExpr {
+        var ty = try self.parsePrimaryType();
+        while (true) {
+            if (self.peek().tag == .colon_colon) {
+                _ = self.advance();
+                const name_tok = try self.expectWord("expected associated constant name after '::'");
+                ty = try self.allocType(.{ .assoc = .{
+                    .target = ty,
+                    .name = name_tok.slice(self.source),
+                } });
+            } else if (self.peek().tag == .l_paren) {
+                _ = self.advance();
+                var args: std.ArrayListUnmanaged(ast.CallArg) = .empty;
+                while (self.peek().tag != .r_paren and self.peek().tag != .eof) {
+                    if (lexer.Lexer.isWord(self.peek().tag) and self.peekAt(1).tag == .eq) {
+                        const name_tok = self.advance();
+                        _ = self.advance(); // '='
+                        const val = try self.parseExpr();
+                        try args.append(self.allocator, .{
+                            .name = name_tok.slice(self.source),
+                            .value = val,
+                        });
+                    } else {
+                        const val = try self.parseExpr();
+                        try args.append(self.allocator, .{ .value = val });
+                    }
+                    if (self.peek().tag == .comma) {
+                        _ = self.advance();
+                    } else {
+                        break;
+                    }
+                }
+                _ = try self.expect(.r_paren, "expected ')' in type application");
+                ty = try self.allocType(.{ .apply = .{
+                    .callee = ty,
+                    .args = try args.toOwnedSlice(self.allocator),
+                } });
+            } else if (self.peek().tag == .l_bracket) {
+                _ = self.advance(); // '['
+                if (self.peek().tag == .r_bracket) {
+                    _ = self.advance();
+                    ty = try self.allocType(.{ .slice = ty });
+                } else if (self.peek().tag == .amp and self.peekAt(1).tag == .r_bracket) {
+                    _ = self.advance(); // '&'
+                    _ = self.advance(); // ']'
+                    ty = try self.allocType(.{ .multi_ptr = ty });
+                } else {
+                    const len_expr = try self.parseExpr();
+                    _ = try self.expect(.r_bracket, "expected ']' in array type");
+                    ty = try self.allocType(.{ .array = .{
+                        .elem = ty,
+                        .len = len_expr,
+                    } });
+                }
+            } else {
+                break;
+            }
+        }
+        return ty;
+    }
+
+    fn parsePrimaryType(self: *Parser) ParseError!*ast.TypeExpr {
+        const tok = self.peek();
+        switch (tok.tag) {
+            .amp => {
+                _ = self.advance();
+                const inner = try self.parseTypeExpr();
+                return self.allocType(.{ .ref = inner });
+            },
+            .bang => {
+                _ = self.advance();
+                const inner = try self.parsePostfix();
+                return self.allocType(.{ .comptime_type = inner });
+            },
+            .l_paren => {
+                _ = self.advance();
+                if (self.peek().tag == .r_paren) {
+                    _ = self.advance();
+                    return self.allocType(.{ .ident = "unit" });
+                }
+                const inner = try self.parseTypeExpr();
+                _ = try self.expect(.r_paren, "expected ')' in type expression");
+                return inner;
+            },
+            else => {
+                if (lexer.Lexer.isWord(tok.tag)) {
+                    _ = self.advance();
+                    return self.allocType(.{ .ident = tok.slice(self.source) });
+                }
+                return self.fail("expected type expression", error.UnexpectedToken);
+            },
+        }
+    }
+
+    fn parseReturnSpec(self: *Parser) ParseError![]const ast.ProcReturn {
+        var returns: std.ArrayListUnmanaged(ast.ProcReturn) = .empty;
+        while (true) {
+            if (self.peek().tag == .l_brace or
+                self.peek().tag == .eq or
+                self.peek().tag == .semicolon or
+                self.peek().tag == .r_paren or
+                self.peek().tag == .r_brace or
+                self.peek().tag == .eof)
+            {
+                break;
+            }
+            if (lexer.Lexer.isWord(self.peek().tag) and self.peekAt(1).tag == .colon) {
+                const name_tok = self.advance();
+                _ = self.advance(); // ':'
+                const ty = try self.parsePostfixType();
+                try returns.append(self.allocator, .{
+                    .name = name_tok.slice(self.source),
+                    .type_expr = ty,
+                });
+            } else {
+                const ty = try self.parsePostfixType();
+                try returns.append(self.allocator, .{
+                    .name = null,
+                    .type_expr = ty,
+                });
+            }
+            if (self.peek().tag == .comma) {
+                _ = self.advance();
+            } else {
+                break;
+            }
+        }
+        return returns.toOwnedSlice(self.allocator);
+    }
+
     /// Parses:
     ///   proc { ... }
-    ///   proc (a: T, b: U) -> R1, R2 { ... }
+    ///   proc (a: T, b: U = def) -> R1, R2 { ... }
     ///   proc name(a: T, b: U) -> r1: R1, r2: R2 { ... }  (desugared to const name : sig = proc ...)
     fn parseProc(self: *Parser) ParseError!*ast.Expr {
         _ = try self.expect(.kw_proc, "expected 'proc'");
         var opt_name: ?[]const u8 = null;
-        if (self.peek().tag == .ident) {
+        if (lexer.Lexer.isWord(self.peek().tag) and self.peek().tag != .kw_proc) {
             opt_name = self.advance().slice(self.source);
         }
-
-        const sig_start = self.peek().start;
-        var sig_end = sig_start;
 
         var params: std.ArrayListUnmanaged(ast.ProcParam) = .empty;
         if (self.peek().tag == .l_paren) {
             _ = self.advance();
             while (self.peek().tag != .r_paren and self.peek().tag != .eof) {
-                const pname_tok = try self.expect(.ident, "expected parameter name in proc");
-                var ptype: ?[]const u8 = null;
+                const pname_tok = try self.expectWord("expected parameter name in proc");
+                var ptype: ?*ast.TypeExpr = null;
                 if (self.peek().tag == .colon) {
                     _ = self.advance();
-                    const ptype_tok = try self.expect(.ident, "expected parameter type after ':'");
-                    ptype = ptype_tok.slice(self.source);
+                    ptype = try self.parseTypeExpr();
+                }
+                var default_val: ?*ast.Expr = null;
+                if (self.peek().tag == .eq) {
+                    _ = self.advance();
+                    default_val = try self.parseExpr();
                 }
                 try params.append(self.allocator, .{
                     .name = pname_tok.slice(self.source),
-                    .type_name = ptype,
+                    .type_expr = ptype,
+                    .default = default_val,
                 });
                 if (self.peek().tag == .comma) {
                     _ = self.advance();
@@ -474,50 +571,45 @@ pub const Parser = struct {
                     break;
                 }
             }
-            const rp = try self.expect(.r_paren, "expected ')' after proc parameters");
-            sig_end = rp.end;
+            _ = try self.expect(.r_paren, "expected ')' after proc parameters");
         }
 
-        var returns: std.ArrayListUnmanaged(ast.ProcReturn) = .empty;
+        var returns: []const ast.ProcReturn = &.{};
         if (self.peek().tag == .arrow) {
             _ = self.advance();
-            while (self.peek().tag == .ident) {
-                const first_tok = self.advance();
-                if (self.peek().tag == .colon) {
-                    _ = self.advance();
-                    const t_tok = try self.expect(.ident, "expected return type after ':'");
-                    sig_end = t_tok.end;
-                    try returns.append(self.allocator, .{
-                        .name = first_tok.slice(self.source),
-                        .type_name = t_tok.slice(self.source),
-                    });
-                } else {
-                    sig_end = first_tok.end;
-                    try returns.append(self.allocator, .{
-                        .name = null,
-                        .type_name = first_tok.slice(self.source),
-                    });
-                }
-                if (self.peek().tag == .comma) {
-                    _ = self.advance();
-                } else {
-                    break;
-                }
-            }
+            returns = try self.parseReturnSpec();
         }
 
         const body = try self.parseBlock();
+        const param_slice = try params.toOwnedSlice(self.allocator);
         const proc_node = try self.allocExpr(.{ .proc_lit = .{
-            .params = try params.toOwnedSlice(self.allocator),
-            .returns = try returns.toOwnedSlice(self.allocator),
+            .params = param_slice,
+            .returns = returns,
             .body = body,
         } });
 
         if (opt_name) |name| {
-            const sig = if (sig_end > sig_start) self.source[sig_start..sig_end] else null;
-            return self.allocExpr(.{ .const_decl = .{
-                .name = name,
-                .type_name = sig,
+            var proc_type_expr: ?*ast.TypeExpr = null;
+            var all_typed = true;
+            for (param_slice) |p| {
+                if (p.type_expr == null) {
+                    all_typed = false;
+                    break;
+                }
+            }
+            if (all_typed and (param_slice.len > 0 or returns.len > 0)) {
+                const p_types = try self.allocator.alloc(*ast.TypeExpr, param_slice.len);
+                for (param_slice, 0..) |p, i| p_types[i] = p.type_expr.?;
+                proc_type_expr = try self.allocType(.{ .proc_type = .{
+                    .params = p_types,
+                    .returns = returns,
+                } });
+            }
+            const targets = try self.allocator.alloc(ast.BindTarget, 1);
+            targets[0] = .{ .name = name, .type_expr = proc_type_expr };
+            return self.allocExpr(.{ .decl = .{
+                .kind = .@"const",
+                .targets = targets,
                 .value = proc_node,
             } });
         }
@@ -525,47 +617,29 @@ pub const Parser = struct {
         return proc_node;
     }
 
-    /// Parses `assert expr` or `assert expr, msg_expr` as syntax sugar for `assert(expr)` / `assert(expr, msg_expr)`.
     fn parseAssert(self: *Parser) ParseError!*ast.Expr {
-        const kw = try self.expect(.kw_assert, "expected 'assert'");
+        _ = try self.expect(.kw_assert, "expected 'assert'");
         const cond = try self.parseExpr();
-        var args: std.ArrayListUnmanaged(ast.CallArg) = .empty;
-        try args.append(self.allocator, .{ .value = cond });
+        var msg: ?*ast.Expr = null;
         if (self.peek().tag == .comma) {
             _ = self.advance();
-            const msg = try self.parseExpr();
-            try args.append(self.allocator, .{ .value = msg });
+            msg = try self.parseExpr();
         }
-        const callee = try self.allocExpr(.{ .ident = kw.slice(self.source) });
-        return self.allocExpr(.{ .call = .{
-            .callee = callee,
-            .args = try args.toOwnedSlice(self.allocator),
-            .propagate = false,
+        return self.allocExpr(.{ .assert_expr = .{
+            .cond = cond,
+            .msg = msg,
         } });
     }
 
     fn parseFail(self: *Parser) ParseError!*ast.Expr {
         _ = try self.expect(.kw_fail, "expected 'fail'");
-        const val = if (canStartExpr(self.peek().tag)) try self.parseExpr() else null;
-        return self.allocExpr(.{ .fail_expr = val });
+        return self.allocExpr(.fail_expr);
     }
 
-    /// Parses `panic`, `panic msg`, `panic()`, or `panic(msg)` as call to `panic`.
     fn parsePanic(self: *Parser) ParseError!*ast.Expr {
-        const kw = try self.expect(.kw_panic, "expected 'panic'");
-        const callee = try self.allocExpr(.{ .ident = kw.slice(self.source) });
-        if (self.peek().tag == .l_paren) {
-            return self.parseCall(callee, false);
-        }
-        var args: std.ArrayListUnmanaged(ast.CallArg) = .empty;
-        if (canStartExpr(self.peek().tag)) {
-            try args.append(self.allocator, .{ .value = try self.parseExpr() });
-        }
-        return self.allocExpr(.{ .call = .{
-            .callee = callee,
-            .args = try args.toOwnedSlice(self.allocator),
-            .propagate = false,
-        } });
+        _ = try self.expect(.kw_panic, "expected 'panic'");
+        const msg = if (canStartExpr(self.peek().tag)) try self.parseExpr() else null;
+        return self.allocExpr(.{ .panic_expr = msg });
     }
 
     fn parseCarets(self: *Parser) usize {
@@ -579,7 +653,7 @@ pub const Parser = struct {
 
     fn canStartExpr(tag: lexer.Tag) bool {
         return switch (tag) {
-            .eof, .semicolon, .r_brace, .r_paren, .comma, .interp_end => false,
+            .eof, .semicolon, .r_brace, .r_paren, .r_bracket, .comma, .interp_end => false,
             else => true,
         };
     }
@@ -618,6 +692,24 @@ pub const Parser = struct {
         return self.allocExpr(.{ .escape = .{ .level = level, .value = val } });
     }
 
+    /// Level 9: `check` and `logic` (binds looser than `or` / `xor`).
+    fn parseCheck(self: *Parser) ParseError!*ast.Expr {
+        switch (self.peek().tag) {
+            .kw_check => {
+                _ = self.advance();
+                const inner = try self.parseCheck();
+                return self.allocExpr(.{ .check_expr = inner });
+            },
+            .kw_logic => {
+                _ = self.advance();
+                const inner = try self.parseCheck();
+                return self.allocExpr(.{ .logic_expr = inner });
+            },
+            else => return self.parseOrXor(),
+        }
+    }
+
+    /// Level 8: `or`, `xor`.
     fn parseOrXor(self: *Parser) ParseError!*ast.Expr {
         var left = try self.parseAnd();
         while (self.peek().tag == .kw_or or self.peek().tag == .kw_xor) {
@@ -628,6 +720,7 @@ pub const Parser = struct {
         return left;
     }
 
+    /// Level 7: `and`.
     fn parseAnd(self: *Parser) ParseError!*ast.Expr {
         var left = try self.parseComparison();
         while (self.peek().tag == .kw_and) {
@@ -638,6 +731,7 @@ pub const Parser = struct {
         return left;
     }
 
+    /// Level 6: `==`, `!=`, `<`, `>`, `<=`, `>=`.
     fn parseComparison(self: *Parser) ParseError!*ast.Expr {
         var left = try self.parseTerm();
         while (true) {
@@ -657,6 +751,7 @@ pub const Parser = struct {
         return left;
     }
 
+    /// Level 5: `+`, `-`.
     fn parseTerm(self: *Parser) ParseError!*ast.Expr {
         var left = try self.parseFactor();
         while (self.peek().tag == .plus or self.peek().tag == .minus) {
@@ -667,6 +762,7 @@ pub const Parser = struct {
         return left;
     }
 
+    /// Level 4: `*`, `/`, `%`.
     fn parseFactor(self: *Parser) ParseError!*ast.Expr {
         var left = try self.parseUnary();
         while (self.peek().tag == .star or self.peek().tag == .slash or self.peek().tag == .percent) {
@@ -682,22 +778,13 @@ pub const Parser = struct {
         return left;
     }
 
+    /// Level 3: `!`, `not`, `-`, `+`, `&`.
     fn parseUnary(self: *Parser) ParseError!*ast.Expr {
         switch (self.peek().tag) {
             .bang => {
                 _ = self.advance();
                 const inner = try self.parseExpr();
                 return self.allocExpr(.{ .comptime_expr = inner });
-            },
-            .kw_logic => {
-                _ = self.advance();
-                const inner = try self.parseUnary();
-                return self.allocExpr(.{ .logic_expr = inner });
-            },
-            .kw_check => {
-                _ = self.advance();
-                const inner = try self.parseUnary();
-                return self.allocExpr(.{ .check_expr = inner });
             },
             .kw_not => {
                 _ = self.advance();
@@ -719,10 +806,25 @@ pub const Parser = struct {
                 const operand = try self.parseUnary();
                 return self.allocExpr(.{ .ref_expr = operand });
             },
-            else => return self.parsePostfix(),
+            else => return self.parseCast(),
         }
     }
 
+    /// Level 2: `expr : TypeExpr` (left-to-right).
+    fn parseCast(self: *Parser) ParseError!*ast.Expr {
+        var expr = try self.parsePostfix();
+        while (self.peek().tag == .colon) {
+            _ = self.advance();
+            const target = try self.parseTypeExpr();
+            expr = try self.allocExpr(.{ .cast_expr = .{
+                .expr = expr,
+                .target = target,
+            } });
+        }
+        return expr;
+    }
+
+    /// Level 1: `::`, `.:`, `.ident`, `(...)`, `[...]`.
     fn parsePostfix(self: *Parser) ParseError!*ast.Expr {
         var expr = try self.parsePrimary();
         while (true) {
@@ -730,9 +832,25 @@ pub const Parser = struct {
                 expr = try self.parseCall(expr, false);
             } else if (self.peek().tag == .l_bracket) {
                 expr = try self.parseCall(expr, true);
+            } else if (self.peek().tag == .colon_colon) {
+                _ = self.advance();
+                const name_tok = try self.expectWord("expected associated constant name after '::'");
+                expr = try self.allocExpr(.{ .assoc_access = .{
+                    .target = expr,
+                    .name = name_tok.slice(self.source),
+                    .is_val = false,
+                } });
+            } else if (self.peek().tag == .dot_colon) {
+                _ = self.advance();
+                const name_tok = try self.expectWord("expected associated constant name after '.:'");
+                expr = try self.allocExpr(.{ .assoc_access = .{
+                    .target = expr,
+                    .name = name_tok.slice(self.source),
+                    .is_val = true,
+                } });
             } else if (self.peek().tag == .dot) {
                 _ = self.advance();
-                const field_tok = try self.expect(.ident, "expected field name after '.'");
+                const field_tok = try self.expectWord("expected field name after '.'");
                 expr = try self.allocExpr(.{ .field_access = .{
                     .target = expr,
                     .field = field_tok.slice(self.source),
@@ -750,7 +868,7 @@ pub const Parser = struct {
         _ = try self.expect(open_tag, if (propagate) "expected '['" else "expected '('");
         var args: std.ArrayListUnmanaged(ast.CallArg) = .empty;
         while (self.peek().tag != close_tag and self.peek().tag != .eof) {
-            if (self.peek().tag == .ident and self.peekAt(1).tag == .eq) {
+            if (lexer.Lexer.isWord(self.peek().tag) and self.peekAt(1).tag == .eq) {
                 const name_tok = self.advance();
                 _ = self.advance(); // '='
                 const val = try self.parseExpr();
@@ -808,7 +926,7 @@ pub const Parser = struct {
                 _ = self.advance();
                 return self.allocExpr(.{ .bool_lit = false });
             },
-            .ident => {
+            .ident, .kw_else, .kw_link, .kw_include, .kw_nostdlib => {
                 _ = self.advance();
                 return self.allocExpr(.{ .ident = tok.slice(self.source) });
             },
@@ -835,7 +953,7 @@ pub const Parser = struct {
                 },
                 .interp_start => {
                     _ = self.advance();
-                    const expr = try self.parseExpr();
+                    const expr = try self.parseBlockBody(.interp_end);
                     _ = try self.expect(.interp_end, "expected '}' to close string interpolation");
                     try parts.append(self.allocator, .{ .expr = expr });
                 },
@@ -858,13 +976,13 @@ pub const Parser = struct {
             return self.allocExpr(.unit);
         }
 
-        // Structs take precedence over assignment inside (...)
-        if (self.peek().tag == .ident and self.peekAt(1).tag == .eq) {
+        // Structs take precedence over assignment inside (...); contextual keywords allowed as field names.
+        if (lexer.Lexer.isWord(self.peek().tag) and self.peekAt(1).tag == .eq) {
             var fields: std.ArrayListUnmanaged(ast.Field) = .empty;
             while (self.peek().tag != .r_paren and self.peek().tag != .eof) {
-                const name_tok = try self.expect(.ident, "expected field name in struct literal");
+                const name_tok = try self.expectWord("expected field name in struct literal");
                 _ = try self.expect(.eq, "expected '=' in struct literal");
-                const val = try self.parseOrXor();
+                const val = try self.parseCheck();
                 try fields.append(self.allocator, .{
                     .name = name_tok.slice(self.source),
                     .value = val,
@@ -946,9 +1064,16 @@ pub fn parseIntLiteral(text: []const u8) !i128 {
 pub fn parseDecFloatLiteral(text: []const u8) !f64 {
     if (std.mem.indexOfScalar(u8, text, 'e')) |e_idx| {
         const mantissa_str = text[0..e_idx];
-        const exp_str = text[e_idx + 1 ..];
+        var exp_str = text[e_idx + 1 ..];
         const mantissa = try std.fmt.parseFloat(f64, mantissa_str);
-        const exp: f64 = if (exp_str.len == 0) 1.0 else @floatFromInt(try std.fmt.parseInt(u32, exp_str, 10));
+        var sign: f64 = 1.0;
+        if (exp_str.len > 0 and exp_str[0] == '-') {
+            sign = -1.0;
+            exp_str = exp_str[1..];
+        } else if (exp_str.len > 0 and exp_str[0] == '+') {
+            exp_str = exp_str[1..];
+        }
+        const exp: f64 = if (exp_str.len == 0) sign else sign * @as(f64, @floatFromInt(try std.fmt.parseInt(u32, exp_str, 10)));
         return mantissa * std.math.pow(f64, 10.0, exp);
     }
     return try std.fmt.parseFloat(f64, text);
@@ -962,7 +1087,7 @@ pub fn parseHexFloatLiteral(text: []const u8) !f64 {
 
     const int_str = body[0..dot_idx];
     const frac_str = body[dot_idx + 1 .. p_idx];
-    const exp_str = body[p_idx + 1 ..];
+    var exp_str = body[p_idx + 1 ..];
 
     var int_val: f64 = 0.0;
     for (int_str) |c| {
@@ -976,20 +1101,35 @@ pub fn parseHexFloatLiteral(text: []const u8) !f64 {
         scale *= 16.0;
     }
 
+    var sign: f64 = 1.0;
+    if (exp_str.len > 0 and exp_str[0] == '-') {
+        sign = -1.0;
+        exp_str = exp_str[1..];
+    } else if (exp_str.len > 0 and exp_str[0] == '+') {
+        exp_str = exp_str[1..];
+    }
+
     const exp_val: f64 = if (exp_str.len == 0)
-        1.0
+        sign
     else blk: {
         var e: i64 = 0;
         for (exp_str) |c| {
             e = e * 16 + @as(i64, lexer.hexVal(c));
         }
-        break :blk @floatFromInt(e);
+        break :blk sign * @as(f64, @floatFromInt(e));
     };
 
     return (int_val + frac_val) * std.math.pow(f64, 2.0, exp_val);
 }
 
-test "parse literals, empty prefixes, float defaults" {
+fn formatTypeToSlice(alloc: std.mem.Allocator, ty: *const ast.TypeExpr) ![]const u8 {
+    var buf: [256]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try ty.format(&w);
+    return try alloc.dupe(u8, w.buffered());
+}
+
+test "parse literals, empty prefixes, float defaults and signed exponents" {
     try std.testing.expectEqual(@as(i128, 0), try parseIntLiteral("0b"));
     try std.testing.expectEqual(@as(i128, 10), try parseIntLiteral("0b1010"));
     try std.testing.expectEqual(@as(i128, 0), try parseIntLiteral("0o"));
@@ -997,8 +1137,10 @@ test "parse literals, empty prefixes, float defaults" {
     try std.testing.expectEqual(@as(i128, 0), try parseIntLiteral("0x"));
     try std.testing.expectEqual(@as(i128, 0xAF), try parseIntLiteral("0xAF"));
     try std.testing.expectApproxEqAbs(@as(f64, 15.0), try parseDecFloatLiteral("1.5e"), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 0.15), try parseDecFloatLiteral("1.5e-1"), 1e-9);
     try std.testing.expectApproxEqAbs(@as(f64, 3.0), try parseHexFloatLiteral("0x1.8p"), 1e-9);
     try std.testing.expectApproxEqAbs(@as(f64, 12.0), try parseHexFloatLiteral("0x1.8p3"), 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 0.75), try parseHexFloatLiteral("0x1.8p-1"), 1e-9);
 }
 
 test "parse struct precedence, tuples, calls, control flow" {
@@ -1007,6 +1149,7 @@ test "parse struct precedence, tuples, calls, control flow" {
     const alloc = arena.allocator();
 
     const src =
+        \\nostdlib;
         \\build { const name = "demo"; }
         \\const s = (a = 1, b = 2,);
         \\const t = (1, 2, 3,);
@@ -1018,53 +1161,96 @@ test "parse struct precedence, tuples, calls, control flow" {
     var parser = Parser.init(alloc, src, tokens);
     const prog = try parser.parseProgram();
 
+    try std.testing.expect(prog.nostdlib);
     try std.testing.expectEqual(@as(usize, 1), prog.build_blocks.len);
     try std.testing.expectEqual(@as(usize, 5), prog.exprs.len);
-    try std.testing.expect(prog.exprs[0].const_decl.value.* == .struct_lit);
-    try std.testing.expect(prog.exprs[1].const_decl.value.* == .tuple);
-    try std.testing.expect(prog.exprs[2].const_decl.value.* == .comptime_expr);
+    try std.testing.expect(prog.exprs[0].decl.value.?.* == .struct_lit);
+    try std.testing.expect(prog.exprs[1].decl.value.?.* == .tuple);
+    try std.testing.expect(prog.exprs[2].decl.value.?.* == .comptime_expr);
     try std.testing.expect(prog.exprs[3].* == .call);
     try std.testing.expect(prog.exprs[4].* == .loop_expr);
 }
 
-test "parse procedures, multiple returns, failable calls, logic/check, assert sugar" {
+test "parse procedures, multiple returns, failable calls, logic/check, assert/fail/panic" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
 
     const src =
-        \\proc divmod(a: int, b: int) -> q: int, r: int {
-        \\    check (b != 0);
+        \\proc divmod(a: int, b: int = 1) -> q: int, r: int {
+        \\    check b != 0 and a >= 0;
         \\    return a / b, a % b;
         \\}
         \\const f: int, int -> int, int = divmod;
-        \\const q, r = divmod[10, 3];
+        \\const q, _ = divmod[10, 3];
         \\const ok = logic divmod[10, 0];
         \\assert q == 3, "bad quotient";
-        \\assert ok == false;
+        \\if false { fail; }
+        \\panic "boom";
     ;
     const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
     var parser = Parser.init(alloc, src, tokens);
     const prog = try parser.parseProgram();
 
-    try std.testing.expectEqual(@as(usize, 6), prog.exprs.len);
-    // `proc divmod(...)` desugars to `const divmod : ... = proc ...`
-    try std.testing.expect(prog.exprs[0].* == .const_decl);
-    try std.testing.expect(prog.exprs[0].const_decl.value.* == .proc_lit);
-    try std.testing.expectEqual(@as(usize, 2), prog.exprs[0].const_decl.value.proc_lit.returns.len);
-    try std.testing.expect(prog.exprs[1].* == .const_decl);
-    try std.testing.expectEqualStrings("int, int -> int, int", prog.exprs[1].const_decl.type_name.?);
-    try std.testing.expect(prog.exprs[2].* == .multi_const_decl);
-    try std.testing.expect(prog.exprs[2].multi_const_decl.value.call.propagate == true);
-    try std.testing.expect(prog.exprs[3].const_decl.value.* == .logic_expr);
-    // `assert q == 3, "bad quotient"` desugars to call `assert(q == 3, "bad quotient")`
-    try std.testing.expect(prog.exprs[4].* == .call);
-    try std.testing.expectEqual(@as(usize, 2), prog.exprs[4].call.args.len);
-    try std.testing.expect(prog.exprs[5].* == .call);
-    try std.testing.expectEqual(@as(usize, 1), prog.exprs[5].call.args.len);
+    try std.testing.expectEqual(@as(usize, 7), prog.exprs.len);
+    try std.testing.expect(prog.exprs[0].* == .decl);
+    const proc_lit = prog.exprs[0].decl.value.?.proc_lit;
+    try std.testing.expectEqual(@as(usize, 2), proc_lit.returns.len);
+    try std.testing.expect(proc_lit.params[1].default != null);
+    // `check b != 0 and a >= 0` binds looser than `and`
+    const check_node = proc_lit.body.block[0];
+    try std.testing.expect(check_node.* == .check_expr);
+    try std.testing.expect(check_node.check_expr.* == .binary);
+    try std.testing.expectEqual(ast.BinaryOp.@"and", check_node.check_expr.binary.op);
+
+    try std.testing.expectEqualStrings("int, int -> int, int", try formatTypeToSlice(alloc, prog.exprs[1].decl.targets[0].type_expr.?));
+    try std.testing.expect(prog.exprs[2].decl.targets[1].name == null); // drop '_'
+    try std.testing.expect(prog.exprs[2].decl.value.?.call.propagate == true);
+    try std.testing.expect(prog.exprs[3].decl.value.?.* == .logic_expr);
+    try std.testing.expect(prog.exprs[4].* == .assert_expr);
+    try std.testing.expect(prog.exprs[4].assert_expr.msg != null);
+    try std.testing.expect(prog.exprs[5].if_expr.then_branch.block[0].* == .fail_expr);
+    try std.testing.expect(prog.exprs[6].* == .panic_expr);
 }
 
-test "parse slice, fixed array, ref, multi-ptr types, and panic sugar" {
+test "parse contextual keywords, ::, .:, cast, postfix assign, and block interpolation" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const src =
+        \\const x = obj.if;
+        \\const y = T::set;
+        \\const z = v.:var : i32;
+        \\const s = (var = 1, loop = 2);
+        \\arr(0) = 42;
+        \\s.var = 7;
+        \\_ = foo(if = 3);
+        \\const msg = "sum=${const a = 1; a + 2}";
+    ;
+    const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
+    var parser = Parser.init(alloc, src, tokens);
+    const prog = try parser.parseProgram();
+
+    try std.testing.expectEqual(@as(usize, 8), prog.exprs.len);
+    try std.testing.expectEqualStrings("if", prog.exprs[0].decl.value.?.field_access.field);
+    try std.testing.expectEqualStrings("set", prog.exprs[1].decl.value.?.assoc_access.name);
+    try std.testing.expect(!prog.exprs[1].decl.value.?.assoc_access.is_val);
+    try std.testing.expect(prog.exprs[2].decl.value.?.* == .cast_expr);
+    try std.testing.expect(prog.exprs[2].decl.value.?.cast_expr.expr.assoc_access.is_val);
+    try std.testing.expectEqualStrings("var", prog.exprs[3].decl.value.?.struct_lit[0].name);
+    try std.testing.expect(prog.exprs[4].* == .assign);
+    try std.testing.expect(prog.exprs[4].assign.targets[0].expr.* == .call);
+    try std.testing.expect(prog.exprs[5].* == .assign);
+    try std.testing.expect(prog.exprs[5].assign.targets[0].expr.* == .field_access);
+    try std.testing.expect(prog.exprs[6].assign.targets[0] == .drop);
+    try std.testing.expectEqualStrings("if", prog.exprs[6].assign.value.call.args[0].name.?);
+    const interp = prog.exprs[7].decl.value.?.string[1].expr;
+    try std.testing.expect(interp.* == .block);
+    try std.testing.expectEqual(@as(usize, 2), interp.block.len);
+}
+
+test "parse slice, fixed array, ref, multi-ptr, assoc, and comptime type expressions" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
@@ -1074,44 +1260,24 @@ test "parse slice, fixed array, ref, multi-ptr types, and panic sugar" {
         \\var a: int[4] = (1, 2, 3, 4);
         \\var r: &int = &s;
         \\var mp: int[&] = s;
-        \\panic;
-        \\panic "boom";
+        \\var xs: List(int);
+        \\var ys: !List(string);
+        \\var m: Map(string, int);
+        \\var z: Outer::Inner;
     ;
     const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
     var parser = Parser.init(alloc, src, tokens);
     const prog = try parser.parseProgram();
 
-    try std.testing.expectEqual(@as(usize, 6), prog.exprs.len);
-    try std.testing.expectEqualStrings("int[]", prog.exprs[0].var_decl.type_name.?);
-    try std.testing.expectEqualStrings("int[4]", prog.exprs[1].var_decl.type_name.?);
-    try std.testing.expectEqualStrings("&int", prog.exprs[2].var_decl.type_name.?);
-    try std.testing.expect(prog.exprs[2].var_decl.value.?.* == .ref_expr);
-    try std.testing.expectEqualStrings("int[&]", prog.exprs[3].var_decl.type_name.?);
-    try std.testing.expect(prog.exprs[4].* == .call);
-    try std.testing.expectEqual(@as(usize, 0), prog.exprs[4].call.args.len);
-    try std.testing.expect(prog.exprs[5].* == .call);
-    try std.testing.expectEqual(@as(usize, 1), prog.exprs[5].call.args.len);
-}
-
-test "parse higher-order type expressions: ! expr and type proc calls" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
-
-    const src =
-        \\proc List(T: type) -> type { return T; }
-        \\var xs: List(int) = (1, 2, 3);
-        \\var ys: ! List(string) = ("a", "b");
-        \\var m: Map(string, int) = (a = 1);
-    ;
-    const tokens = try lexer.Lexer.tokenizeAll(alloc, src);
-    var parser = Parser.init(alloc, src, tokens);
-    const prog = try parser.parseProgram();
-
-    try std.testing.expectEqual(@as(usize, 4), prog.exprs.len);
-    try std.testing.expectEqualStrings("List(int)", prog.exprs[1].var_decl.type_name.?);
-    try std.testing.expectEqualStrings("! List(string)", prog.exprs[2].var_decl.type_name.?);
-    try std.testing.expectEqualStrings("Map(string, int)", prog.exprs[3].var_decl.type_name.?);
+    try std.testing.expectEqual(@as(usize, 8), prog.exprs.len);
+    try std.testing.expectEqualStrings("int[]", try formatTypeToSlice(alloc, prog.exprs[0].decl.targets[0].type_expr.?));
+    try std.testing.expectEqualStrings("int[4]", try formatTypeToSlice(alloc, prog.exprs[1].decl.targets[0].type_expr.?));
+    try std.testing.expectEqualStrings("&int", try formatTypeToSlice(alloc, prog.exprs[2].decl.targets[0].type_expr.?));
+    try std.testing.expectEqualStrings("int[&]", try formatTypeToSlice(alloc, prog.exprs[3].decl.targets[0].type_expr.?));
+    try std.testing.expectEqualStrings("List(int)", try formatTypeToSlice(alloc, prog.exprs[4].decl.targets[0].type_expr.?));
+    try std.testing.expectEqualStrings("!List(string)", try formatTypeToSlice(alloc, prog.exprs[5].decl.targets[0].type_expr.?));
+    try std.testing.expectEqualStrings("Map(string, int)", try formatTypeToSlice(alloc, prog.exprs[6].decl.targets[0].type_expr.?));
+    try std.testing.expectEqualStrings("Outer::Inner", try formatTypeToSlice(alloc, prog.exprs[7].decl.targets[0].type_expr.?));
 }
 
 test "parse top-level link and include file constructs" {
