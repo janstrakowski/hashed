@@ -198,7 +198,7 @@ proc cb_xdg_toplevel_configure(data: ptr, tl: ptr, w_raw: int, h_raw: int, state
     const h = sext32(h_raw);
     const cur_w = read_i32(ui_state_buf + 4);
     const cur_h = read_i32(ui_state_buf + 8);
-    if check ((w > 0) and (h > 0) and ((w != cur_w) or (h != cur_h))) {
+    if (w > 0) and (h > 0) and ((w != cur_w) or (h != cur_h)) {
         write_i32(ui_state_buf + 4, w);
         write_i32(ui_state_buf + 8, h);
         write_i32(ui_state_buf + 24, 1);
@@ -220,7 +220,7 @@ proc cb_ptr_motion(d: ptr, p: ptr, t: int, sx_raw: int, sy_raw: int) {
     const py = to_float(sext32(sy_raw)) / 256.0;
     write_f64(ui_state_buf + 32, px);
     write_f64(ui_state_buf + 40, py);
-    if check (audio_is_dragging_vol() != 0) {
+    if audio_is_dragging_vol() != 0 {
         ui_set_volume_from_x(px);
     };
 }
@@ -228,26 +228,26 @@ proc cb_ptr_motion(d: ptr, p: ptr, t: int, sx_raw: int, sy_raw: int) {
 proc cb_ptr_button(d: ptr, p: ptr, s: int, t: int, btn_raw: int, state_raw: int) {
     const button = btn_raw and 0xFFFFFFFF;
     const state = state_raw and 0xFFFFFFFF;
-    if check ((button == WL_BTN_LEFT) and (state == WL_BTN_RELEASED)) {
+    if (button == WL_BTN_LEFT) and (state == WL_BTN_RELEASED) {
         audio_set_dragging_vol(0);
         return;
     };
-    if check (state == WL_BTN_PRESSED) {
-        if check (button == WL_BTN_LEFT) {
+    if state == WL_BTN_PRESSED {
+        if button == WL_BTN_LEFT {
             const px = read_f64(ui_state_buf + 32);
             const py = read_f64(ui_state_buf + 40);
             const w = to_float(read_i32(ui_state_buf + 4));
-            if check (ui_hit_rtx_button(px, py, w) != 0) {
+            if ui_hit_rtx_button(px, py, w) != 0 {
                 ui_toggle_rtx();
-            } else if check (ui_hit_speaker(px, py, w) != 0) {
+            } else if ui_hit_speaker(px, py, w) != 0 {
                 audio_toggle_mute();
-            } else if check (ui_hit_volume_bars(px, py, w) != 0) {
+            } else if ui_hit_volume_bars(px, py, w) != 0 {
                 audio_set_dragging_vol(1);
                 ui_set_volume_from_x(px);
             } else {
                 dice_throw();
             };
-        } else if check (button == WL_BTN_RIGHT) {
+        } else if button == WL_BTN_RIGHT {
             dice_reset();
         };
     };
@@ -255,7 +255,7 @@ proc cb_ptr_button(d: ptr, p: ptr, s: int, t: int, btn_raw: int, state_raw: int)
 
 proc cb_seat_capabilities(d: ptr, seat: ptr, caps_raw: int) {
     const caps = caps_raw and 0xFFFFFFFF;
-    if check (((caps and WL_CAP_POINTER) != 0) and (read_u64(wl_state_buf + 40) == 0)) {
+    if ((caps and WL_CAP_POINTER) != 0) and (read_u64(wl_state_buf + 40) == 0) {
         const ver = dynlib_call(wl_fn_get_version, seat);
         const p = dynlib_call(wl_fn_marshal_flags, seat, WL_OP_SEAT_GET_POINTER, wl_iface_pointer, ver, 0, 0);
         write_u64(wl_state_buf + 40, p);
@@ -265,14 +265,14 @@ proc cb_seat_capabilities(d: ptr, seat: ptr, caps_raw: int) {
 
 proc cb_registry_global(d: ptr, reg: ptr, id_raw: int, iface: ptr, ver_raw: int) {
     const id = id_raw and 0xFFFFFFFF;
-    if check (dynlib_call(wl_strcmp, iface, "wl_compositor") == 0) {
+    if dynlib_call(wl_strcmp, iface, "wl_compositor") == 0 {
         const comp = dynlib_call(wl_fn_marshal_flags, reg, WL_OP_REGISTRY_BIND, wl_iface_compositor, 4, 0, id, read_u64(wl_iface_compositor), 4, 0);
         write_u64(wl_state_buf + 16, comp);
-    } else if check (dynlib_call(wl_strcmp, iface, "xdg_wm_base") == 0) {
+    } else if dynlib_call(wl_strcmp, iface, "xdg_wm_base") == 0 {
         const wm = dynlib_call(wl_fn_marshal_flags, reg, WL_OP_REGISTRY_BIND, xdg_wm_base_iface_buf, 1, 0, id, read_u64(xdg_wm_base_iface_buf), 1, 0);
         write_u64(wl_state_buf + 24, wm);
         dynlib_call(wl_fn_add_listener, wm, wl_wm_listener_buf, 0);
-    } else if check (dynlib_call(wl_strcmp, iface, "wl_seat") == 0) {
+    } else if dynlib_call(wl_strcmp, iface, "wl_seat") == 0 {
         const seat = dynlib_call(wl_fn_marshal_flags, reg, WL_OP_REGISTRY_BIND, wl_iface_seat, 1, 0, id, read_u64(wl_iface_seat), 1, 0);
         write_u64(wl_state_buf + 32, seat);
         dynlib_call(wl_fn_add_listener, seat, wl_seat_listener_buf, 0);
@@ -301,7 +301,7 @@ proc wl_window_init() -> int {
     write_u64(wl_ptr_listener_buf + 64, proc_ptr(cb_ptr_noop_4));
 
     const dpy = dynlib_call(wl_fn_connect, 0);
-    if check (dpy == 0) {
+    if dpy == 0 {
         println("Failed to connect to Wayland display");
         return 1;
     };
@@ -315,7 +315,7 @@ proc wl_window_init() -> int {
 
     const comp = read_u64(wl_state_buf + 16);
     const wm = read_u64(wl_state_buf + 24);
-    if check ((comp == 0) or (wm == 0)) {
+    if (comp == 0) or (wm == 0) {
         println("Missing Wayland compositor or xdg_wm_base");
         return 1;
     };
@@ -341,7 +341,7 @@ proc wl_window_init() -> int {
     dynlib_call(wl_fn_marshal_flags, surf, WL_OP_SURFACE_COMMIT, 0, sver, 0);
 
     loop {
-        if check ((read_i32(ui_state_buf + 20) != 0) or (read_i32(ui_state_buf + 16) == 0)) { break; };
+        if (read_i32(ui_state_buf + 20) != 0) or (read_i32(ui_state_buf + 16) == 0) { break; };
         dynlib_call(wl_fn_roundtrip, dpy);
     };
     return 0;
@@ -356,8 +356,8 @@ proc wl_window_poll() {
     write_i16(wl_pollfd_buf + 4, POLLIN);
     write_i16(wl_pollfd_buf + 6, 0);
     const pr = sext32(syscall(SYS_POLL, wl_pollfd_buf, 1, 0));
-    if check (pr > 0) {
-        if check (sext32(dynlib_call(wl_fn_prepare_read, dpy)) == 0) {
+    if pr > 0 {
+        if sext32(dynlib_call(wl_fn_prepare_read, dpy)) == 0 {
             dynlib_call(wl_fn_read_events, dpy);
             dynlib_call(wl_fn_dispatch_pending, dpy);
         };
@@ -366,27 +366,27 @@ proc wl_window_poll() {
 
 proc wl_window_destroy() {
     const ptr_obj = read_u64(wl_state_buf + 40);
-    if check (ptr_obj != 0) { dynlib_call(wl_fn_proxy_destroy, ptr_obj); };
+    if ptr_obj != 0 { dynlib_call(wl_fn_proxy_destroy, ptr_obj); };
     const tl = read_u64(wl_state_buf + 64);
-    if check (tl != 0) {
+    if tl != 0 {
         dynlib_call(wl_fn_marshal_flags, tl, XDG_OP_DESTROY, 0, dynlib_call(wl_fn_get_version, tl), WL_DESTROY_FLAG);
     };
     const xs = read_u64(wl_state_buf + 56);
-    if check (xs != 0) {
+    if xs != 0 {
         dynlib_call(wl_fn_marshal_flags, xs, XDG_OP_DESTROY, 0, dynlib_call(wl_fn_get_version, xs), WL_DESTROY_FLAG);
     };
     const surf = read_u64(wl_state_buf + 48);
-    if check (surf != 0) { dynlib_call(wl_fn_proxy_destroy, surf); };
+    if surf != 0 { dynlib_call(wl_fn_proxy_destroy, surf); };
     const wm = read_u64(wl_state_buf + 24);
-    if check (wm != 0) {
+    if wm != 0 {
         dynlib_call(wl_fn_marshal_flags, wm, XDG_OP_DESTROY, 0, dynlib_call(wl_fn_get_version, wm), WL_DESTROY_FLAG);
     };
     const seat = read_u64(wl_state_buf + 32);
-    if check (seat != 0) { dynlib_call(wl_fn_proxy_destroy, seat); };
+    if seat != 0 { dynlib_call(wl_fn_proxy_destroy, seat); };
     const comp = read_u64(wl_state_buf + 16);
-    if check (comp != 0) { dynlib_call(wl_fn_proxy_destroy, comp); };
+    if comp != 0 { dynlib_call(wl_fn_proxy_destroy, comp); };
     const reg = read_u64(wl_state_buf + 8);
-    if check (reg != 0) { dynlib_call(wl_fn_proxy_destroy, reg); };
+    if reg != 0 { dynlib_call(wl_fn_proxy_destroy, reg); };
     const dpy = read_u64(wl_state_buf);
-    if check (dpy != 0) { dynlib_call(wl_fn_disconnect, dpy); };
+    if dpy != 0 { dynlib_call(wl_fn_disconnect, dpy); };
 }

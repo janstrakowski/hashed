@@ -1,13 +1,18 @@
 // Official Hashed Example: Vulkan + Wayland 3D Rounded-Corner Dice (100% Pure Hashed)
-// Shaders (run once, or after editing shaders.hd):
-//   for s in die.vert:vertex:die_vert die.frag:fragment:die_frag plane.vert:vertex:plane_vert \
-//            plane.frag:fragment:plane_frag hud.vert:vertex:hud_vert hud.frag:fragment:hud_frag \
-//            rtx.frag:fragment:rtx_frag; do
-//     IFS=: read f st e <<< "$s"
-//     hashed spirv examples/dice/shaders.hd -o "examples/dice/$f.spv" --stage "$st" --entry "$e"
-//   done
 // Build: hashed examples/dice -o dice
 // Run:   ./dice
+
+build {
+    mod_add("pulse", "vendor/pulse.hd");
+    mod_add("pthread", "vendor/pthread.hd");
+    compile_spirv_file("shaders.hd", "die.vert.spv", "vertex", "die_vert");
+    compile_spirv_file("shaders.hd", "die.frag.spv", "fragment", "die_frag");
+    compile_spirv_file("shaders.hd", "plane.vert.spv", "vertex", "plane_vert");
+    compile_spirv_file("shaders.hd", "plane.frag.spv", "fragment", "plane_frag");
+    compile_spirv_file("shaders.hd", "hud.vert.spv", "vertex", "hud_vert");
+    compile_spirv_file("shaders.hd", "hud.frag.spv", "fragment", "hud_frag");
+    compile_spirv_file("shaders.hd", "rtx.frag.spv", "fragment", "rtx_frag");
+}
 
 link "libvulkan.so.1";
 link "libwayland-client.so.0";
@@ -216,16 +221,16 @@ proc vk_find_mem_type(bits: int, props: int) -> int {
     const cnt = read_u32(vk_mem_props_buf);
     var i = 0;
     loop {
-        if check (i >= cnt) { break; };
+        if i >= cnt { break; };
         var bit = 1;
         var b = 0;
         loop {
-            if check (b >= i) { break; };
+            if b >= i { break; };
             set bit = bit * 2;
             set b = b + 1;
         };
         const pflags = read_u32(vk_mem_props_buf + 4 + (i * 8));
-        if check (((bits and bit) != 0) and ((pflags and props) == props)) {
+        if ((bits and bit) != 0) and ((pflags and props) == props) {
             return i;
         };
         set i = i + 1;
@@ -235,7 +240,7 @@ proc vk_find_mem_type(bits: int, props: int) -> int {
 
 proc vk_load_shader(path: ptr) -> ptr {
     const fd = sext32(syscall(SYS_OPEN, path, O_RDONLY, 0));
-    if check (fd < 0) {
+    if fd < 0 {
         println("missing shader file");
         return 0;
     };
@@ -275,7 +280,7 @@ proc vk_create_buffer(sz: int, usage: int, out_buf_ptr: ptr, out_mem_ptr: ptr, s
     const mem = read_u64(out_mem_ptr);
     dynlib_call(vkBindBufferMemory, dev, buf, mem, 0);
 
-    if check (src != 0) {
+    if src != 0 {
         const mapped = alloc_buf(8);
         dynlib_call(vkMapMemory, dev, mem, 0, sz, 0, mapped);
         memcpy_raw(read_u64(mapped), src, sz);
@@ -311,7 +316,7 @@ proc vk_make_pipeline(vs: ptr, fs: ptr, flags: int, cull: int) -> ptr {
 
     const vi = alloc_buf(48);
     write_u32(vi, VK_ST_VI_CI);
-    if check ((flags and 1) != 0) {
+    if (flags and 1) != 0 {
         write_u32(vi + 20, 1);
         write_u64(vi + 24, bind);
         write_u32(vi + 32, 2);
@@ -340,12 +345,12 @@ proc vk_make_pipeline(vs: ptr, fs: ptr, flags: int, cull: int) -> ptr {
 
     const ds = alloc_buf(104);
     write_u32(ds, VK_ST_DS_CI);
-    if check ((flags and 2) != 0) { write_u32(ds + 20, 1); };
-    if check ((flags and 4) != 0) { write_u32(ds + 24, 1); };
+    if (flags and 2) != 0 { write_u32(ds + 20, 1); };
+    if (flags and 4) != 0 { write_u32(ds + 24, 1); };
     write_u32(ds + 28, 1); // LESS
 
     const cba = alloc_buf(32);
-    if check ((flags and 8) != 0) { write_u32(cba + 0, 1); };
+    if (flags and 8) != 0 { write_u32(cba + 0, 1); };
     write_u32(cba + 4, 6);  // SRC_ALPHA
     write_u32(cba + 8, 7);  // ONE_MINUS_SRC_ALPHA
     write_u32(cba + 12, 0); // ADD
@@ -480,7 +485,7 @@ proc vk_create_framebuffers(w: int, h: int) {
 
     var i = 0;
     loop {
-        if check (i >= sc_count) { break; };
+        if i >= sc_count { break; };
         write_u64(fviews + 16, read_u64(vk_sc_views + (i * 8)));
         dynlib_call(vkCreateFramebuffer, dev, fbci, 0, vk_fbs + (i * 8));
         set i = i + 1;
@@ -497,7 +502,7 @@ proc vk_recreate_swapchain() {
     dynlib_call(vkDeviceWaitIdle, dev);
     var i = 0;
     loop {
-        if check (i >= old_sc) { break; };
+        if i >= old_sc { break; };
         dynlib_call(vkDestroySemaphore, dev, read_u64(vk_render_done + (i * 8)), 0);
         dynlib_call(vkDestroyFramebuffer, dev, read_u64(vk_fbs + (i * 8)), 0);
         dynlib_call(vkDestroyImageView, dev, read_u64(vk_sc_views + (i * 8)), 0);
@@ -516,7 +521,7 @@ proc vk_recreate_swapchain() {
     dynlib_call(vkGetPhysicalDeviceSurfaceCapabilitiesKHR, pd, surf, vk_caps_buf);
     var img_count = read_u32(vk_caps_buf) + 1;
     const max_ic = read_u32(vk_caps_buf + 4);
-    if check ((max_ic > 0) and (img_count > max_ic)) {
+    if (max_ic > 0) and (img_count > max_ic) {
         set img_count = max_ic;
     };
 
@@ -530,12 +535,12 @@ proc vk_recreate_swapchain() {
     write_u32(sc_cnt_ptr, 0);
     dynlib_call(vkGetSwapchainImagesKHR, dev, read_u64(vk_st + 56), sc_cnt_ptr, 0);
     var sc_count = read_u32(sc_cnt_ptr);
-    if check (sc_count > 8) { set sc_count = 8; write_u32(sc_cnt_ptr, 8); };
+    if sc_count > 8 { set sc_count = 8; write_u32(sc_cnt_ptr, 8); };
     dynlib_call(vkGetSwapchainImagesKHR, dev, read_u64(vk_st + 56), sc_cnt_ptr, vk_sc_imgs);
 
     var j = 0;
     loop {
-        if check (j >= sc_count) { break; };
+        if j >= sc_count { break; };
         write_u64(vk_sc_views + (j * 8), vk_create_image_view(read_u64(vk_sc_imgs + (j * 8)), fmt, 1));
         dynlib_call(vkCreateSemaphore, dev, vk_smci_buf, 0, vk_render_done + (j * 8));
         set j = j + 1;
@@ -549,7 +554,7 @@ proc vk_recreate_swapchain() {
 
 proc hashed_dice_run() -> int {
     dice_reset();
-    if check (wl_window_init() != 0) {
+    if wl_window_init() != 0 {
         return 1;
     };
 
@@ -569,7 +574,7 @@ proc hashed_dice_run() -> int {
     write_u64(ici + 24, app);
     write_u32(ici + 48, 2);
     write_u64(ici + 56, inst_exts);
-    if check (sext32(dynlib_call(vkCreateInstance, ici, 0, vk_st)) != 0) {
+    if sext32(dynlib_call(vkCreateInstance, ici, 0, vk_st)) != 0 {
         println("vkCreateInstance failed");
         return 1;
     };
@@ -580,7 +585,7 @@ proc hashed_dice_run() -> int {
     write_u32(sci, VK_ST_WL_SURF_CI);
     write_u64(sci + 24, dpy);
     write_u64(sci + 32, wl_surf);
-    if check (sext32(dynlib_call(vkCreateWaylandSurfaceKHR, inst, sci, 0, vk_st + 8)) != 0) {
+    if sext32(dynlib_call(vkCreateWaylandSurfaceKHR, inst, sci, 0, vk_st + 8)) != 0 {
         println("vkCreateWaylandSurfaceKHR failed");
         return 1;
     };
@@ -590,7 +595,7 @@ proc hashed_dice_run() -> int {
     const pcount_ptr = alloc_buf(4);
     dynlib_call(vkEnumeratePhysicalDevices, inst, pcount_ptr, 0);
     var pcount = read_u32(pcount_ptr);
-    if check (pcount > 8) { set pcount = 8; write_u32(pcount_ptr, 8); };
+    if pcount > 8 { set pcount = 8; write_u32(pcount_ptr, 8); };
     const pdevs = alloc_buf(64);
     dynlib_call(vkEnumeratePhysicalDevices, inst, pcount_ptr, pdevs);
 
@@ -603,33 +608,33 @@ proc hashed_dice_run() -> int {
 
     var di = 0;
     loop {
-        if check (di >= pcount) { break; };
+        if di >= pcount { break; };
         const cand = read_u64(pdevs + (di * 8));
         write_u32(qc_ptr, 0);
         dynlib_call(vkGetPhysicalDeviceQueueFamilyProperties, cand, qc_ptr, 0);
         var qc = read_u32(qc_ptr);
-        if check (qc > 16) { set qc = 16; write_u32(qc_ptr, 16); };
+        if qc > 16 { set qc = 16; write_u32(qc_ptr, 16); };
         dynlib_call(vkGetPhysicalDeviceQueueFamilyProperties, cand, qc_ptr, qp_buf);
         var found_q = -1;
         var qi = 0;
         loop {
-            if check (qi >= qc) { break; };
+            if qi >= qc { break; };
             write_u32(pres_ptr, 0);
             dynlib_call(vkGetPhysicalDeviceSurfaceSupportKHR, cand, qi, vk_surf, pres_ptr);
             const qflags = read_u32(qp_buf + (qi * 24));
-            if check (((qflags and 1) != 0) and (read_u32(pres_ptr) != 0)) {
+            if ((qflags and 1) != 0) and (read_u32(pres_ptr) != 0) {
                 set found_q = qi;
                 break;
             };
             set qi = qi + 1;
         };
-        if check (found_q >= 0) {
+        if found_q >= 0 {
             dynlib_call(vkGetPhysicalDeviceProperties, cand, vk_pd_props_buf);
             const dtype = read_u32(vk_pd_props_buf + 16);
             var score = 1;
-            if check (dtype == 2) { set score = 1000; }
-            else if check (dtype == 1) { set score = 100; };
-            if check (score > best_score) {
+            if dtype == 2 { set score = 1000; }
+            else if dtype == 1 { set score = 100; };
+            if score > best_score {
                 set best_score = score;
                 set best_pd = cand;
                 set best_q = found_q;
@@ -637,7 +642,7 @@ proc hashed_dice_run() -> int {
         };
         set di = di + 1;
     };
-    if check (best_pd == 0) {
+    if best_pd == 0 {
         println("No suitable Vulkan GPU found");
         return 1;
     };
@@ -676,25 +681,25 @@ proc hashed_dice_run() -> int {
     dynlib_call(vkGetPhysicalDeviceSurfaceCapabilitiesKHR, best_pd, vk_surf, vk_caps_buf);
     var img_count = read_u32(vk_caps_buf) + 1;
     const max_ic = read_u32(vk_caps_buf + 4);
-    if check ((max_ic > 0) and (img_count > max_ic)) { set img_count = max_ic; };
+    if (max_ic > 0) and (img_count > max_ic) { set img_count = max_ic; };
 
     const fmt_cnt_ptr = alloc_buf(4);
     dynlib_call(vkGetPhysicalDeviceSurfaceFormatsKHR, best_pd, vk_surf, fmt_cnt_ptr, 0);
     var fmt_count = read_u32(fmt_cnt_ptr);
-    if check (fmt_count > 32) { set fmt_count = 32; write_u32(fmt_cnt_ptr, 32); };
+    if fmt_count > 32 { set fmt_count = 32; write_u32(fmt_cnt_ptr, 32); };
     const fmts_buf = alloc_buf(32 * 8);
     dynlib_call(vkGetPhysicalDeviceSurfaceFormatsKHR, best_pd, vk_surf, fmt_cnt_ptr, fmts_buf);
     var sfmt_f = read_u32(fmts_buf);
     var sfmt_cs = read_u32(fmts_buf + 4);
     var fi = 0;
     loop {
-        if check (fi >= fmt_count) { break; };
+        if fi >= fmt_count { break; };
         const ff = read_u32(fmts_buf + (fi * 8));
         const fc = read_u32(fmts_buf + (fi * 8) + 4);
-        if check ((ff == VK_FMT_BGRA8_UNORM) or (ff == VK_FMT_BGRA8_SRGB)) {
+        if (ff == VK_FMT_BGRA8_UNORM) or (ff == VK_FMT_BGRA8_SRGB) {
             set sfmt_f = ff;
             set sfmt_cs = fc;
-            if check (ff == VK_FMT_BGRA8_UNORM) { break; };
+            if ff == VK_FMT_BGRA8_UNORM { break; };
         };
         set fi = fi + 1;
     };
@@ -721,11 +726,11 @@ proc hashed_dice_run() -> int {
     write_u32(sc_cnt_ptr, 0);
     dynlib_call(vkGetSwapchainImagesKHR, dev, read_u64(vk_st + 56), sc_cnt_ptr, 0);
     var sc_count = read_u32(sc_cnt_ptr);
-    if check (sc_count > 8) { set sc_count = 8; write_u32(sc_cnt_ptr, 8); };
+    if sc_count > 8 { set sc_count = 8; write_u32(sc_cnt_ptr, 8); };
     dynlib_call(vkGetSwapchainImagesKHR, dev, read_u64(vk_st + 56), sc_cnt_ptr, vk_sc_imgs);
     var si = 0;
     loop {
-        if check (si >= sc_count) { break; };
+        if si >= sc_count { break; };
         write_u64(vk_sc_views + (si * 8), vk_create_image_view(read_u64(vk_sc_imgs + (si * 8)), sfmt_f, 1));
         set si = si + 1;
     };
@@ -733,8 +738,8 @@ proc hashed_dice_run() -> int {
     // MSAA sample count (prefer 4x, fallback 2x or 1x)
     const sc_flags = read_u32(vk_pd_props_buf + 672) and read_u32(vk_pd_props_buf + 676);
     var msaa = 1;
-    if check ((sc_flags and 4) != 0) { set msaa = 4; }
-    else if check ((sc_flags and 2) != 0) { set msaa = 2; };
+    if (sc_flags and 4) != 0 { set msaa = 4; }
+    else if (sc_flags and 2) != 0 { set msaa = 2; };
     write_u32(vk_st + 52, msaa);
 
     vk_create_attachments(w0, h0);
@@ -803,7 +808,7 @@ proc hashed_dice_run() -> int {
     write_u64(vk_st + 304, hud_vs);
     write_u64(vk_st + 312, hud_fs);
     write_u64(vk_st + 320, rtx_fs);
-    if check ((die_vs == 0) or (die_fs == 0) or (plane_vs == 0) or (plane_fs == 0) or (hud_vs == 0) or (hud_fs == 0) or (rtx_fs == 0)) {
+    if (die_vs == 0) or (die_fs == 0) or (plane_vs == 0) or (plane_fs == 0) or (hud_vs == 0) or (hud_fs == 0) or (rtx_fs == 0) {
         return 1;
     };
 
@@ -851,7 +856,7 @@ proc hashed_dice_run() -> int {
     dynlib_call(vkCreateSemaphore, dev, vk_smci_buf, 0, vk_st + 216);
     var ri = 0;
     loop {
-        if check (ri >= sc_count) { break; };
+        if ri >= sc_count { break; };
         dynlib_call(vkCreateSemaphore, dev, vk_smci_buf, 0, vk_render_done + (ri * 8));
         set ri = ri + 1;
     };
@@ -901,11 +906,11 @@ proc hashed_dice_run() -> int {
 
     // Main loop
     loop {
-        if check (read_i32(ui_state_buf + 16) == 0) { break; };
+        if read_i32(ui_state_buf + 16) == 0 { break; };
         wl_window_poll();
-        if check (read_i32(ui_state_buf + 16) == 0) { break; };
+        if read_i32(ui_state_buf + 16) == 0 { break; };
 
-        if check (read_i32(ui_state_buf + 24) != 0) {
+        if read_i32(ui_state_buf + 24) != 0 {
             write_i32(ui_state_buf + 24, 0);
             vk_recreate_swapchain();
         };
@@ -913,9 +918,9 @@ proc hashed_dice_run() -> int {
         const cur = now_ns();
         var dt = to_float(cur - prev) * 0.000000001;
         set prev = cur;
-        if check (dt > 0.05) { set dt = 0.05; };
+        if dt > 0.05 { set dt = 0.05; };
         set fps_frames = fps_frames + 1;
-        if check ((cur - fps_timer) >= 250000000) {
+        if (cur - fps_timer) >= 250000000 {
             set cur_fps = to_float(fps_frames) / (to_float(cur - fps_timer) * 0.000000001);
             set fps_frames = 0;
             set fps_timer = cur;
@@ -932,11 +937,11 @@ proc hashed_dice_run() -> int {
         dynlib_call(vkResetFences, dev, 1, vk_p_arr_buf);
 
         const acq = sext32(dynlib_call(vkAcquireNextImageKHR, dev, read_u64(vk_st + 56), VK_U64_MAX, img_avail, 0, vk_img_idx_buf));
-        if check (acq == VK_ERR_OUT_OF_DATE) {
+        if acq == VK_ERR_OUT_OF_DATE {
             write_i32(ui_state_buf + 24, 1);
             continue;
         };
-        if check ((acq != 0) and (acq != VK_SUBOPTIMAL)) {
+        if (acq != 0) and (acq != VK_SUBOPTIMAL) {
             continue;
         };
         const img_idx = read_u32(vk_img_idx_buf);
@@ -963,13 +968,13 @@ proc hashed_dice_run() -> int {
         dynlib_call(vkCmdSetScissor, cmd, 0, 1, vk_scissor_buf);
 
         var die_vis = 0.0;
-        if check (read_i32(ui_state_buf + 12) != STATE_READY) { set die_vis = 1.0; };
+        if read_i32(ui_state_buf + 12) != STATE_READY { set die_vis = 1.0; };
         const die_visible = read_i32(ui_state_buf + 12) != STATE_READY;
 
         mat4_from_dice(vk_mat_die);
         mat4_mul(vk_mat_refl, vk_mat_mirror, vk_mat_die);
 
-        if check (ui_is_rtx() != 0) {
+        if ui_is_rtx() != 0 {
             // RTX SDF ray-traced rounded die
             dynlib_call(vkCmdBindPipeline, cmd, 0, rtx_pipe);
             write_f32(vk_push_buf + 0, to_float(ew));
@@ -994,7 +999,7 @@ proc hashed_dice_run() -> int {
             const dic = read_u32(vk_st + 328);
 
             // 1. Planar reflection
-            if check (die_visible) {
+            if die_visible {
                 dynlib_call(vkCmdBindPipeline, cmd, 0, refl_pipe);
                 write_u64(vk_p_arr_buf, dvb);
                 dynlib_call(vkCmdBindVertexBuffers, cmd, 0, 1, vk_p_arr_buf, vk_off0_buf);
@@ -1026,7 +1031,7 @@ proc hashed_dice_run() -> int {
             dynlib_call(vkCmdDrawIndexed, cmd, 6, 1, 0, 0, 0);
 
             // 3. Rounded-corner 6-sided die
-            if check (die_visible) {
+            if die_visible {
                 dynlib_call(vkCmdBindPipeline, cmd, 0, die_pipe);
                 write_u64(vk_p_arr_buf, dvb);
                 dynlib_call(vkCmdBindVertexBuffers, cmd, 0, 1, vk_p_arr_buf, vk_off0_buf);
@@ -1046,9 +1051,9 @@ proc hashed_dice_run() -> int {
         // 4. HUD overlay (text + FPS + RTX pill + speaker & volume bars)
         dynlib_call(vkCmdBindPipeline, cmd, 0, hud_pipe);
         var rtx_f = 0.0;
-        if check (ui_is_rtx() != 0) { set rtx_f = 1.0; };
+        if ui_is_rtx() != 0 { set rtx_f = 1.0; };
         var muted_f = 0.0;
-        if check (audio_is_muted() != 0) { set muted_f = 1.0; };
+        if audio_is_muted() != 0 { set muted_f = 1.0; };
         write_f32(vk_push_buf + 0, to_float(ew));
         write_f32(vk_push_buf + 4, to_float(eh));
         write_f32(vk_push_buf + 8, cur_fps);
@@ -1069,7 +1074,7 @@ proc hashed_dice_run() -> int {
 
         write_u64(vk_pi_buf + 24, rd_sem_ptr);
         const pres = sext32(dynlib_call(vkQueuePresentKHR, queue, vk_pi_buf));
-        if check ((pres == VK_ERR_OUT_OF_DATE) or (pres == VK_SUBOPTIMAL)) {
+        if (pres == VK_ERR_OUT_OF_DATE) or (pres == VK_SUBOPTIMAL) {
             write_i32(ui_state_buf + 24, 1);
         };
     };
@@ -1081,7 +1086,7 @@ proc hashed_dice_run() -> int {
     const final_sc = read_u32(vk_st + 64);
     var ci = 0;
     loop {
-        if check (ci >= final_sc) { break; };
+        if ci >= final_sc { break; };
         dynlib_call(vkDestroySemaphore, dev, read_u64(vk_render_done + (ci * 8)), 0);
         dynlib_call(vkDestroyFramebuffer, dev, read_u64(vk_fbs + (ci * 8)), 0);
         dynlib_call(vkDestroyImageView, dev, read_u64(vk_sc_views + (ci * 8)), 0);

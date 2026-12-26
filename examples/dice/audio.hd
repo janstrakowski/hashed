@@ -1,32 +1,16 @@
 // Procedural 16 mm solid acrylic dice audio engine in pure Hashed.
-// Uses libpulse-simple.so.0, libpthread (libc.so.6), and libm.so.6.
+// Uses vendor/pulse.hd (libpulse-simple.so.0), vendor/pthread.hd (libc.so.6), and libm.so.6.
 // Muted (off) by default.
 
-link "libpulse-simple.so.0";
-link "libpulse.so.0";
-link "libc.so.6";
 link "libm.so.6";
 
 const AUDIO_SR = 48000;
 const AUDIO_CHUNK = 256;
 const AUDIO_MAX_VOICES = 8;
 const VOICE_STRIDE = 56;
-const AUDIO_PA_SAMPLE_S16LE = 3;
-const AUDIO_PA_STREAM_PLAYBACK = 1;
 const AUDIO_TWO_PI = 6.283185307179586;
 
-const aud_pa_lib = dynlib_open("libpulse-simple.so.0");
-const aud_pa_new = dynlib_sym(aud_pa_lib, "pa_simple_new");
-const aud_pa_write = dynlib_sym(aud_pa_lib, "pa_simple_write");
-const aud_pa_free = dynlib_sym(aud_pa_lib, "pa_simple_free");
-
 const aud_libc = dynlib_open("libc.so.6");
-const aud_pt_create = dynlib_sym(aud_libc, "pthread_create");
-const aud_pt_join = dynlib_sym(aud_libc, "pthread_join");
-const aud_mu_init = dynlib_sym(aud_libc, "pthread_mutex_init");
-const aud_mu_lock = dynlib_sym(aud_libc, "pthread_mutex_lock");
-const aud_mu_unlock = dynlib_sym(aud_libc, "pthread_mutex_unlock");
-const aud_mu_destroy = dynlib_sym(aud_libc, "pthread_mutex_destroy");
 const aud_memset = dynlib_sym(aud_libc, "memset");
 
 const aud_libm = dynlib_open("libm.so.6");
@@ -41,14 +25,14 @@ const aud_tanh_fn = dynlib_sym(aud_libm, "tanh");
 // [32]=last_impact_ns(u64), [40]=mutex(ptr), [48]=tid(u64), [56]=voices(ptr),
 // [64]=sample_buf(ptr), [72]=pa_err(i32), [76]=dragging_vol(i32)
 const audio_state_buf = alloc_buf(96);
-const audio_mu_buf = alloc_buf(40);
+const audio_mu_buf = alloc_buf(SIZEOF_PTHREAD_MUTEX_T);
 const audio_voices_buf = alloc_buf(AUDIO_MAX_VOICES * VOICE_STRIDE);
 const audio_sample_buf = alloc_buf(AUDIO_CHUNK * 2);
 
 write_i32(audio_state_buf, 1);              // muted by default
 write_f32(audio_state_buf + 4, 0.70);       // default volume 70%
 write_u32(audio_state_buf + 28, 0x9E3779B9);
-dynlib_call(aud_mu_init, audio_mu_buf, 0);
+dynlib_call(pthread_mutex_init_sym, audio_mu_buf, 0);
 write_u64(audio_state_buf + 40, audio_mu_buf);
 write_u64(audio_state_buf + 56, audio_voices_buf);
 write_u64(audio_state_buf + 64, audio_sample_buf);
@@ -62,9 +46,9 @@ proc audio_set_muted(m: int) {
 }
 
 proc audio_toggle_mute() {
-    if check (audio_is_muted() != 0) {
+    if audio_is_muted() != 0 {
         audio_set_muted(0);
-        if check (read_f32(audio_state_buf + 4) < 0.05) {
+        if read_f32(audio_state_buf + 4) < 0.05 {
             write_f32(audio_state_buf + 4, 0.50);
         };
     } else {
@@ -78,14 +62,14 @@ proc audio_get_volume() -> float {
 
 proc audio_set_volume(v: float) {
     var cv = v;
-    if check (cv < 0.0) {
+    if cv < 0.0 {
         set cv = 0.0;
     };
-    if check (cv > 1.0) {
+    if cv > 1.0 {
         set cv = 1.0;
     };
     write_f32(audio_state_buf + 4, cv);
-    if check (cv < 0.02) {
+    if cv < 0.02 {
         audio_set_muted(1);
     } else {
         audio_set_muted(0);
@@ -115,41 +99,41 @@ proc audio_noise() -> float {
 }
 
 proc audio_trigger_throw() {
-    dynlib_call(aud_mu_lock, audio_mu_buf);
+    mutex_lock(audio_mu_buf);
     write_f32(audio_state_buf + 20, 1.0);
-    dynlib_call(aud_mu_unlock, audio_mu_buf);
+    mutex_unlock(audio_mu_buf);
 }
 
 proc audio_trigger_impact(speed: float, now_ns_val: int) {
     const last_ns = read_u64(audio_state_buf + 32);
-    if check ((now_ns_val - last_ns) < 20000000) {
+    if (now_ns_val - last_ns) < 20000000 {
         return;
     };
     var gain = (speed - 0.14) / 6.5;
-    if check (gain < 0.0) {
+    if gain < 0.0 {
         set gain = 0.0;
     };
-    if check (gain > 1.0) {
+    if gain > 1.0 {
         set gain = 1.0;
     };
-    if check (gain < 0.025) {
+    if gain < 0.025 {
         return;
     };
     write_u64(audio_state_buf + 32, now_ns_val);
 
-    dynlib_call(aud_mu_lock, audio_mu_buf);
+    mutex_lock(audio_mu_buf);
     var slot = 0;
     var oldest = -1.0;
     var i = 0;
     loop {
-        if check (i >= AUDIO_MAX_VOICES) { break; };
+        if i >= AUDIO_MAX_VOICES { break; };
         const vp = audio_voices_buf + (i * VOICE_STRIDE);
-        if check (read_i32(vp) == 0) {
+        if read_i32(vp) == 0 {
             set slot = i;
             break;
         };
         const age = read_f32(vp + 4);
-        if check (age > oldest) {
+        if age > oldest {
             set oldest = age;
             set slot = i;
         };
@@ -168,32 +152,23 @@ proc audio_trigger_impact(speed: float, now_ns_val: int) {
     write_f32(v + 36, (1600.0 + r1 * 2000.0) / 48000.0);    // bp_freq
     write_f32(v + 40, 0.72 + r2 * 0.35);                    // bp_q
     write_f32(v + 44, 1.0);                                 // burst_env
-    if check (gain > 0.22) {
+    if gain > 0.22 {
         write_f32(v + 48, 0.005 + r2 * 0.007);              // tap2_time
     } else {
         write_f32(v + 48, 99.0);
     };
     write_i32(v + 52, 0);                                   // tap2_done
-    dynlib_call(aud_mu_unlock, audio_mu_buf);
+    mutex_unlock(audio_mu_buf);
 }
 
 proc audio_thread_fn(arg: ptr) -> ptr {
-    const ss = alloc_buf(12);
-    write_i32(ss, AUDIO_PA_SAMPLE_S16LE);
-    write_u32(ss + 4, AUDIO_SR);
-    write_u8(ss + 8, 1);
-
-    const attr = alloc_buf(20);
-    write_u32(attr, AUDIO_CHUNK * 4 * 2);
-    write_u32(attr + 4, AUDIO_CHUNK * 2 * 2);
-    write_u32(attr + 8, 0xFFFFFFFF);
-    write_u32(attr + 12, 0xFFFFFFFF);
-    write_u32(attr + 16, 0xFFFFFFFF);
+    const ss = pa_make_sample_spec(PA_SAMPLE_S16LE, AUDIO_SR, 1);
+    const attr = pa_make_buffer_attr(AUDIO_CHUNK * 4 * 2, AUDIO_CHUNK * 2 * 2, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
 
     const err_buf = audio_state_buf + 72;
     write_i32(err_buf, 0);
-    const pa = dynlib_call(aud_pa_new, 0, "Hashed Dice", AUDIO_PA_STREAM_PLAYBACK, 0, "dice", ss, 0, attr, err_buf);
-    if check (pa == 0) {
+    const pa = pa_open_playback("Hashed Dice", "dice", ss, attr, err_buf);
+    if pa == 0 {
         return 0;
     };
 
@@ -201,34 +176,34 @@ proc audio_thread_fn(arg: ptr) -> ptr {
     const inv_sr = 1.0 / 48000.0;
 
     loop {
-        if check (read_i32(audio_state_buf + 8) != 0) { break; };
+        if read_i32(audio_state_buf + 8) != 0 { break; };
         var target = 0.0;
-        if check (read_i32(audio_state_buf) == 0) {
+        if read_i32(audio_state_buf) == 0 {
             set target = read_f32(audio_state_buf + 4);
         };
 
-        dynlib_call(aud_mu_lock, audio_mu_buf);
+        mutex_lock(audio_mu_buf);
         var s = 0;
         loop {
-            if check (s >= AUDIO_CHUNK) { break; };
+            if s >= AUDIO_CHUNK { break; };
             set master = master + (target - master) * 0.004;
             var out = 0.0;
 
             var vi = 0;
             loop {
-                if check (vi >= AUDIO_MAX_VOICES) { break; };
+                if vi >= AUDIO_MAX_VOICES { break; };
                 const v = audio_voices_buf + (vi * VOICE_STRIDE);
-                if check (read_i32(v) != 0) {
+                if read_i32(v) != 0 {
                     var sample = 0.0;
                     const age = read_f32(v + 4);
 
-                    if check ((read_i32(v + 52) == 0) and (age >= read_f32(v + 48))) {
+                    if (read_i32(v + 52) == 0) and (age >= read_f32(v + 48)) {
                         write_i32(v + 52, 1);
                         write_f32(v + 44, 0.38);
                     };
 
                     var att = age * 2800.0;
-                    if check (att > 1.0) {
+                    if att > 1.0 {
                         set att = 1.0;
                     };
 
@@ -246,10 +221,10 @@ proc audio_thread_fn(arg: ptr) -> ptr {
 
                     // 3. Bandpass-filtered noise clack (~2 ms)
                     const burst = read_f32(v + 44);
-                    if check (burst > 0.002) {
+                    if burst > 0.002 {
                         const n = audio_noise();
                         var f = AUDIO_TWO_PI * read_f32(v + 36);
-                        if check (f > 0.70) {
+                        if f > 0.70 {
                             set f = 0.70;
                         };
                         var bp_band = read_f32(v + 32);
@@ -267,7 +242,7 @@ proc audio_thread_fn(arg: ptr) -> ptr {
                     set out = out + comp * read_f32(v + 8) * 0.85;
                     const next_age = age + inv_sr;
                     write_f32(v + 4, next_age);
-                    if check (next_age > 0.048) {
+                    if next_age > 0.048 {
                         write_i32(v, 0);
                     };
                 };
@@ -276,7 +251,7 @@ proc audio_thread_fn(arg: ptr) -> ptr {
 
             // Soft throw air whoosh
             const whoosh = read_f32(audio_state_buf + 20);
-            if check (whoosh > 0.001) {
+            if whoosh > 0.001 {
                 const wn = audio_noise();
                 var wlp = read_f32(audio_state_buf + 24);
                 set wlp = wlp + (wn - wlp) * 0.09;
@@ -286,41 +261,41 @@ proc audio_thread_fn(arg: ptr) -> ptr {
             };
 
             var x = out * master * 0.92;
-            if check (x > 0.98) {
+            if x > 0.98 {
                 set x = 0.98;
             };
-            if check (x < -0.98) {
+            if x < -0.98 {
                 set x = -0.98;
             };
             write_i16(audio_sample_buf + (s * 2), to_int(x * 32767.0));
             set s = s + 1;
         };
-        dynlib_call(aud_mu_unlock, audio_mu_buf);
+        mutex_unlock(audio_mu_buf);
 
-        const wr = sext32(dynlib_call(aud_pa_write, pa, audio_sample_buf, AUDIO_CHUNK * 2, err_buf));
-        if check (wr < 0) {
+        const wr = sext32(pa_write(pa, audio_sample_buf, AUDIO_CHUNK * 2, err_buf));
+        if wr < 0 {
             break;
         };
     };
 
-    dynlib_call(aud_pa_free, pa);
+    pa_close(pa);
     return 0;
 }
 
 proc audio_start() {
     write_i32(audio_state_buf + 8, 0);
     const tid_buf = audio_state_buf + 48;
-    const rc = sext32(dynlib_call(aud_pt_create, tid_buf, 0, proc_ptr(audio_thread_fn), 0));
-    if check (rc == 0) {
+    const rc = sext32(dynlib_call(pthread_create_sym, tid_buf, 0, proc_ptr(audio_thread_fn), 0));
+    if rc == 0 {
         write_i32(audio_state_buf + 12, 1);
     };
 }
 
 proc audio_stop() {
-    if check (read_i32(audio_state_buf + 12) != 0) {
+    if read_i32(audio_state_buf + 12) != 0 {
         write_i32(audio_state_buf + 8, 1);
-        dynlib_call(aud_pt_join, read_u64(audio_state_buf + 48), 0);
+        dynlib_call(pthread_join_sym, read_u64(audio_state_buf + 48), 0);
         write_i32(audio_state_buf + 12, 0);
-        dynlib_call(aud_mu_destroy, audio_mu_buf);
+        mutex_free(audio_mu_buf);
     };
 }

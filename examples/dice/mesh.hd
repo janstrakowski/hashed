@@ -22,8 +22,8 @@ const mesh_info_buf = alloc_buf(48);
 const mesh_sqrt_fn = dynlib_sym(dynlib_open("libm.so.6"), "sqrt");
 
 proc mesh_clamp(x: float, lo: float, hi: float) -> float {
-    if check (x < lo) { return lo; };
-    if check (x > hi) { return hi; };
+    if x < lo { return lo; };
+    if x > hi { return hi; };
     return x;
 }
 
@@ -71,7 +71,7 @@ proc mesh_build_all() {
     var ii = 0;
     var f = 0;
     loop {
-        if check (f >= 6) { break; };
+        if f >= 6 { break; };
         const base = vi;
         const fo = axes + (f * 36);
         const axx = read_f32(fo + 0);  const axy = read_f32(fo + 4);  const axz = read_f32(fo + 8);
@@ -80,11 +80,11 @@ proc mesh_build_all() {
 
         var j = 0;
         loop {
-            if check (j > n) { break; };
+            if j > n { break; };
             const v = (to_float(j) / to_float(n)) * 2.0 - 1.0;
             var i = 0;
             loop {
-                if check (i > n) { break; };
+                if i > n { break; };
                 const u = (to_float(i) / to_float(n)) * 2.0 - 1.0;
                 const px = axx * u * half + ayx * v * half + azx * half;
                 const py = axy * u * half + ayy * v * half + azy * half;
@@ -99,7 +99,7 @@ proc mesh_build_all() {
                 var nx = 0.0;
                 var ny = 1.0;
                 var nz = 0.0;
-                if check (len > 0.000001) {
+                if len > 0.000001 {
                     const inv = 1.0 / len;
                     set nx = dx * inv;
                     set ny = dy * inv;
@@ -115,10 +115,10 @@ proc mesh_build_all() {
 
         var qj = 0;
         loop {
-            if check (qj >= n) { break; };
+            if qj >= n { break; };
             var qi = 0;
             loop {
-                if check (qi >= n) { break; };
+                if qi >= n { break; };
                 const a = base + qj * stride + qi;
                 const b = a + 1;
                 const c = a + stride;

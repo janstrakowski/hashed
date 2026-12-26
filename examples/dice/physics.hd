@@ -47,13 +47,13 @@ proc dice_init_corners() {
     var idx = 0;
     var cz = -0.5;
     loop {
-        if check (cz > 0.6) { break; };
+        if cz > 0.6 { break; };
         var cy = -0.5;
         loop {
-            if check (cy > 0.6) { break; };
+            if cy > 0.6 { break; };
             var cx = -0.5;
             loop {
-                if check (cx > 0.6) { break; };
+                if cx > 0.6 { break; };
                 const off = dice_corners_buf + (idx * 24);
                 write_f64(off, cx);
                 write_f64(off + 8, cy);
@@ -96,7 +96,7 @@ proc roll_die_face() -> int {
 // Write normalized quaternion into dst (32 bytes of f64)
 proc quat_norm_store(dst: ptr, x: float, y: float, z: float, w: float) {
     const l = dynlib_call_f64(phys_sqrt, x * x + y * y + z * z + w * w);
-    if check (l > 0.000001) {
+    if l > 0.000001 {
         const inv = 1.0 / l;
         write_f64(dst, x * inv);
         write_f64(dst + 8, y * inv);
@@ -143,7 +143,7 @@ proc dice_reset() {
 }
 
 proc dice_throw() {
-    if check (read_i32(ui_state_buf + 12) != STATE_READY) {
+    if read_i32(ui_state_buf + 12) != STATE_READY {
         return;
     };
     write_i32(ui_state_buf + 12, STATE_ROLLING);
@@ -179,7 +179,7 @@ proc dice_throw() {
 }
 
 proc dice_step(dt: float) {
-    if check (read_i32(ui_state_buf + 12) != STATE_ROLLING) {
+    if read_i32(ui_state_buf + 12) != STATE_ROLLING {
         return;
     };
     const substeps = 8;
@@ -199,7 +199,7 @@ proc dice_step(dt: float) {
 
     var s = 0;
     loop {
-        if check (s >= substeps) { break; };
+        if s >= substeps { break; };
         set vy = vy + GRAVITY * h;
         set px = px + vx * h;
         set py = py + vy * h;
@@ -229,7 +229,7 @@ proc dice_step(dt: float) {
 
         var ci = 0;
         loop {
-            if check (ci >= 8) { break; };
+            if ci >= 8 { break; };
             const cp = dice_corners_buf + (ci * 24);
             quat_rot_vec(dice_buf + 48, read_f64(cp), read_f64(cp + 8), read_f64(cp + 16), dice_tmp_v);
             const rx = read_f64(dice_tmp_v);
@@ -237,9 +237,9 @@ proc dice_step(dt: float) {
             const rz = read_f64(dice_tmp_v + 16);
             const cwy = py + ry;
 
-            if check (cwy < 0.0) {
+            if cwy < 0.0 {
                 const pen = -cwy;
-                if check (pen > max_pen) {
+                if pen > max_pen {
                     set max_pen = pen;
                 };
                 set contacts = contacts + 1;
@@ -249,12 +249,12 @@ proc dice_step(dt: float) {
                 const vpy = vy + (wz * rx - wx * rz);
                 const vpz = vz + (wx * ry - wy_ang * rx);
                 const slide_s = dynlib_call_f64(phys_sqrt, vpx * vpx + vpz * vpz);
-                if check (slide_s > max_slide_v) {
+                if slide_s > max_slide_v {
                     set max_slide_v = slide_s;
                 };
 
-                if check (vpy < 0.0) {
-                    if check (-vpy > max_impact_v) {
+                if vpy < 0.0 {
+                    if -vpy > max_impact_v {
                         set max_impact_v = -vpy;
                     };
                     // rn = cross(r, (0,1,0)) = (-rz, 0, rx)
@@ -262,7 +262,7 @@ proc dice_step(dt: float) {
                     const rnz = rx;
                     const denom = inv_mass + (rnx * rnx + rnz * rnz) * inv_inertia;
                     var e = 0.0;
-                    if check (vpy < -0.8) {
+                    if vpy < -0.8 {
                         set e = RESTITUTION;
                     };
                     const jn = -(1.0 + e) * vpy / denom;
@@ -272,7 +272,7 @@ proc dice_step(dt: float) {
 
                     // Tangential friction
                     const vtl = dynlib_call_f64(phys_sqrt, vpx * vpx + vpz * vpz);
-                    if check (vtl > 0.0001) {
+                    if vtl > 0.0001 {
                         const tx = vpx / vtl;
                         const tz = vpz / vtl;
                         // rt = cross(r, (tx, 0, tz)) = (ry*tz, rz*tx - rx*tz, -ry*tx)
@@ -282,10 +282,10 @@ proc dice_step(dt: float) {
                         const dt_denom = inv_mass + (rtx * rtx + rty * rty + rtz * rtz) * inv_inertia;
                         var jt = -vtl / dt_denom;
                         const max_jt = 0.55 * jn;
-                        if check (jt < -max_jt) {
+                        if jt < -max_jt {
                             set jt = -max_jt;
                         };
-                        if check (jt > max_jt) {
+                        if jt > max_jt {
                             set jt = max_jt;
                         };
                         set vx = vx + tx * jt * inv_mass;
@@ -299,23 +299,23 @@ proc dice_step(dt: float) {
             set ci = ci + 1;
         };
 
-        if check (max_impact_v > 0.14) {
+        if max_impact_v > 0.14 {
             audio_trigger_impact(max_impact_v, now_ns());
         };
-        if check (contacts > 0) {
+        if contacts > 0 {
             var re = max_slide_v / 3.5;
-            if check (re > 1.0) { set re = 1.0; };
+            if re > 1.0 { set re = 1.0; };
             audio_set_roll_energy(re);
         } else {
             audio_set_roll_energy(0.0);
         };
 
-        if check (max_pen > 0.0) {
+        if max_pen > 0.0 {
             set py = py + max_pen * 0.85;
         };
         var ld = 0.9992;
         var ad = 0.9990;
-        if check (contacts > 0) {
+        if contacts > 0 {
             set ld = DAMPING;
             set ad = 0.988;
         };
@@ -329,21 +329,21 @@ proc dice_step(dt: float) {
     };
 
     // Keep inside spotlight pool bounds
-    if check (dynlib_call_f64(phys_fabs, px) > 2.3) {
-        if check (px > 0.0) { set px = 2.3; } else { set px = -2.3; };
+    if dynlib_call_f64(phys_fabs, px) > 2.3 {
+        if px > 0.0 { set px = 2.3; } else { set px = -2.3; };
         set vx = vx * -0.5;
     };
-    if check (dynlib_call_f64(phys_fabs, pz) > 2.0) {
-        if check (pz > 0.0) { set pz = 2.0; } else { set pz = -2.0; };
+    if dynlib_call_f64(phys_fabs, pz) > 2.0 {
+        if pz > 0.0 { set pz = 2.0; } else { set pz = -2.0; };
         set vz = vz * -0.5;
     };
 
     const speed = dynlib_call_f64(phys_sqrt, vx * vx + vy * vy + vz * vz);
     const aspeed = dynlib_call_f64(phys_sqrt, wx * wx + wy_ang * wy_ang + wz * wz);
     var st = read_f64(dice_buf + 104);
-    if check ((speed < 0.05) and (aspeed < 0.12) and (py < 0.62)) {
+    if (speed < 0.05) and (aspeed < 0.12) and (py < 0.62) {
         set st = st + dt;
-        if check (st > 0.35) {
+        if st > 0.35 {
             set vx = 0.0;
             set vy = 0.0;
             set vz = 0.0;
@@ -373,7 +373,7 @@ proc dice_step(dt: float) {
 proc mat4_ident(dst: ptr) {
     var i = 0;
     loop {
-        if check (i >= 16) { break; };
+        if i >= 16 { break; };
         write_f32(dst + (i * 4), 0.0);
         set i = i + 1;
     };
@@ -386,14 +386,14 @@ proc mat4_ident(dst: ptr) {
 proc mat4_mul(dst: ptr, a: ptr, b: ptr) {
     var c = 0;
     loop {
-        if check (c >= 4) { break; };
+        if c >= 4 { break; };
         var r = 0;
         loop {
-            if check (r >= 4) { break; };
+            if r >= 4 { break; };
             var sum = 0.0;
             var k = 0;
             loop {
-                if check (k >= 4) { break; };
+                if k >= 4 { break; };
                 const av = read_f32(a + ((k * 4 + r) * 4));
                 const bv = read_f32(b + ((c * 4 + k) * 4));
                 set sum = sum + av * bv;
@@ -410,7 +410,7 @@ proc mat4_perspective(dst: ptr, fovy: float, aspect: float, zn: float, zf: float
     const f = 1.0 / dynlib_call_f64(phys_tan, fovy * 0.5);
     var i = 0;
     loop {
-        if check (i >= 16) { break; };
+        if i >= 16 { break; };
         write_f32(dst + (i * 4), 0.0);
         set i = i + 1;
     };
@@ -473,7 +473,7 @@ proc ui_is_rtx() -> int {
 }
 
 proc ui_toggle_rtx() {
-    if check (ui_is_rtx() != 0) {
+    if ui_is_rtx() != 0 {
         write_i32(ui_state_buf, 0);
     } else {
         write_i32(ui_state_buf, 1);
@@ -482,7 +482,7 @@ proc ui_toggle_rtx() {
 
 proc ui_hit_rtx_button(px: float, py: float, width: float) -> int {
     const bx = width - 136.0;
-    if check ((px >= bx) and (px <= bx + 112.0) and (py >= 54.0) and (py <= 80.0)) {
+    if (px >= bx) and (px <= bx + 112.0) and (py >= 54.0) and (py <= 80.0) {
         return 1;
     };
     return 0;
@@ -490,7 +490,7 @@ proc ui_hit_rtx_button(px: float, py: float, width: float) -> int {
 
 proc ui_hit_speaker(px: float, py: float, width: float) -> int {
     const bx = width - 136.0;
-    if check ((px >= bx) and (px <= bx + 34.0) and (py >= 88.0) and (py <= 114.0)) {
+    if (px >= bx) and (px <= bx + 34.0) and (py >= 88.0) and (py <= 114.0) {
         return 1;
     };
     return 0;
@@ -498,7 +498,7 @@ proc ui_hit_speaker(px: float, py: float, width: float) -> int {
 
 proc ui_hit_volume_bars(px: float, py: float, width: float) -> int {
     const bx = width - 136.0;
-    if check ((px > bx + 34.0) and (px <= bx + 112.0) and (py >= 88.0) and (py <= 114.0)) {
+    if (px > bx + 34.0) and (px <= bx + 112.0) and (py >= 88.0) and (py <= 114.0) {
         return 1;
     };
     return 0;
@@ -513,7 +513,7 @@ proc ui_set_volume_from_x(px: float) {
 proc sim_step_height(y: float, vy: float, dt: float) -> float {
     const next_vy = vy + GRAVITY * dt;
     const next_y = y + next_vy * dt;
-    if check (next_y < 0.5) {
+    if next_y < 0.5 {
         return 0.5;
     };
     return next_y;
