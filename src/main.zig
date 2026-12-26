@@ -69,6 +69,16 @@ const CliMode = enum {
     sharedlib,
 };
 
+fn defaultRunpath(io: std.Io, alloc: std.mem.Allocator) []const u8 {
+    var exe_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const exe_len = std.Io.Dir.readLinkAbsolute(io, "/proc/self/exe", &exe_buf) catch return "$ORIGIN/../lib";
+    const exe_path = exe_buf[0..exe_len];
+    const bin_dir = std.fs.path.dirname(exe_path) orelse return "$ORIGIN/../lib";
+    const prefix_dir = std.fs.path.dirname(bin_dir) orelse return "$ORIGIN/../lib";
+    const lib_dir = std.fs.path.join(alloc, &.{ prefix_dir, "lib" }) catch return "$ORIGIN/../lib";
+    return std.fmt.allocPrint(alloc, "$ORIGIN/../lib:{s}", .{lib_dir}) catch "$ORIGIN/../lib";
+}
+
 fn compileModuleToNativeElf64(
     io: ?std.Io,
     alloc: std.mem.Allocator,
@@ -176,9 +186,10 @@ pub fn main(init: std.process.Init) !void {
             return err;
         };
         std.Io.Dir.cwd().createDirPath(init.io, proj.bin_dir) catch {};
+        const runpath = defaultRunpath(init.io, alloc);
         const elf = try compileModuleToNativeElf64(init.io, alloc, proj.mod, stdout, stderr, proj.policy, .{
             .is_static = proj_static,
-            .runpath = "$ORIGIN/../lib",
+            .runpath = runpath,
         });
         var out_file = try std.Io.Dir.cwd().createFile(init.io, proj.default_out, .{});
         defer out_file.close(init.io);
@@ -277,9 +288,10 @@ pub fn main(init: std.process.Init) !void {
             const bc_bytes = secs.bc orelse return error.MissingBytecodeSection;
             const bc_mod = try elf_sections.deserializeBytecode(alloc, bc_bytes);
             const out_path = out_path_opt orelse "a.out";
+            const runpath = defaultRunpath(init.io, alloc);
             const elf = try codegen_x64.compileBytecodeToElf64WithOptions(alloc, bc_mod, .{
                 .is_static = is_static,
-                .runpath = "$ORIGIN/../lib",
+                .runpath = runpath,
             });
             var out_file = try std.Io.Dir.cwd().createFile(init.io, out_path, .{});
             defer out_file.close(init.io);
@@ -392,9 +404,10 @@ pub fn main(init: std.process.Init) !void {
                 },
                 .compile, .build => {
                     const out_path = out_path_opt orelse mod.name;
+                    const runpath = defaultRunpath(init.io, alloc);
                     const elf = try compileModuleToNativeElf64(init.io, alloc, mod, stdout, stderr, active_policy, .{
                         .is_static = is_static,
-                        .runpath = "$ORIGIN/../lib",
+                        .runpath = runpath,
                     });
                     var out_file = try std.Io.Dir.cwd().createFile(init.io, out_path, .{});
                     defer out_file.close(init.io);
