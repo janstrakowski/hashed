@@ -263,11 +263,14 @@ const Lowerer = struct {
     fn lowerCallRef(self: *Lowerer, callee: *const sema_mod.TypedExpr, args: []const *const sema_mod.TypedExpr) LowerError!u16 {
         if (self.types.get(callee.ty).kind == .proc_t) {
             const callee_r = try self.lowerExpr(callee);
-            var first_arg: u16 = self.next_reg;
+            const arg_regs = try self.allocator.alloc(u16, args.len);
+            defer self.allocator.free(arg_regs);
             for (args, 0..) |a, i| {
-                const ar = try self.lowerExpr(a);
+                arg_regs[i] = try self.lowerExpr(a);
+            }
+            const first_arg: u16 = self.next_reg;
+            for (arg_regs) |ar| {
                 const tgt = self.allocReg();
-                if (i == 0) first_arg = tgt;
                 try self.emitOp(.{ .op = .mov, .dst = tgt, .a = ar });
             }
             const ref_r = self.allocReg();
@@ -776,12 +779,15 @@ const Lowerer = struct {
                     break :blk cr;
                 } else try self.lowerExpr(c.callee);
 
-                // Lower args into contiguous registers starting at `first_arg`.
-                var first_arg: u16 = self.next_reg;
+                // Lower args into truly contiguous registers starting at `first_arg`.
+                const arg_regs = try self.allocator.alloc(u16, c.args.len);
+                defer self.allocator.free(arg_regs);
                 for (c.args, 0..) |a, i| {
-                    const ar = try self.lowerExpr(a);
+                    arg_regs[i] = try self.lowerExpr(a);
+                }
+                const first_arg: u16 = self.next_reg;
+                for (arg_regs) |ar| {
                     const tgt = self.allocReg();
-                    if (i == 0) first_arg = tgt;
                     _ = try self.emit(.{ .op = .mov, .dst = tgt, .a = ar });
                 }
                 const dst = self.allocReg();

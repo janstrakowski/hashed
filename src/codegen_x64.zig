@@ -1198,7 +1198,20 @@ fn compileBytecodeProcs(
         if (proc_offsets) |po| po[pi] = start_off;
         emitter.bindLabel(proc_labels[pi]);
         const ro_base_slot: i32 = -@as(i32, @intCast((@as(u32, @max(p.reg_count, 1)) + 1) * 8));
-        const frame_bytes: u32 = std.mem.alignForward(u32, (@as(u32, @max(p.reg_count, 1)) * 2) * 8 + 32, 16);
+        // Pre-allocate static frame offsets for all alloc_stack/alloc_heap instructions
+        // so loops executing alloc_stack never grow rsp unboundedly.
+        const alloc_offsets = try allocator.alloc(i32, p.code.len);
+        defer allocator.free(alloc_offsets);
+        @memset(alloc_offsets, 0);
+        var frame_cursor: u32 = (@as(u32, @max(p.reg_count, 1)) * 2) * 8 + 32;
+        for (p.code, 0..) |inst, ii| {
+            if (inst.op == .alloc_stack or inst.op == .alloc_heap) {
+                const byte_sz: u32 = @as(u32, @max(inst.aux, 1)) * 8;
+                frame_cursor += byte_sz;
+                alloc_offsets[ii] = -@as(i32, @intCast(frame_cursor));
+            }
+        }
+        const frame_bytes: u32 = std.mem.alignForward(u32, frame_cursor, 16);
         try emitter.emitBytes(&.{ 0x55, 0x48, 0x89, 0xE5, 0x48, 0x81, 0xEC });
         try emitter.emitU32(frame_bytes);
 
@@ -1213,6 +1226,16 @@ fn compileBytecodeProcs(
                 else => unreachable,
             }
             try emitter.emitU32(@bitCast(p_off));
+        }
+        // Copy stack-spilled incoming params (4..param_count) from [rbp + 16 + (k-4)*8] into r4..rN.
+        if (p.param_count > 4) {
+            for (4..p.param_count) |pi_arg| {
+                const caller_off: u32 = 16 + @as(u32, @intCast(pi_arg - 4)) * 8;
+                const p_off: i32 = -@as(i32, @intCast((@as(u32, @intCast(pi_arg)) + 1) * 8));
+                try emitter.emitBytes(&.{ 0x48, 0x8B, 0x85 }); // mov rax, [rbp + caller_off]
+                try emitter.emitU32(caller_off);
+                try emitter.emitStoreSlot(p_off);
+            }
         }
         // Clear all RO flag slots at proc entry so uninitialized stack never falsely traps.
         const rcount: u32 = @max(p.reg_count, 1);
@@ -1569,17 +1592,10 @@ fn compileBytecodeProcs(
                     }
                 },
                 .alloc_stack, .alloc_heap => {
-                    if (inst.aux > 1) {
-                        const byte_sz: u32 = std.mem.alignForward(u32, inst.aux * 8, 16);
-                        try emitter.emitBytes(&.{ 0x48, 0x81, 0xEC }); // sub rsp, byte_sz
-                        try emitter.emitU32(byte_sz);
-                        try emitter.emitBytes(&.{ 0x48, 0x89, 0xE0 }); // mov rax, rsp
-                        try emitter.emitStoreSlot(dst_off);
-                    } else {
-                        try emitter.emitBytes(&.{ 0x48, 0x8D, 0x85 }); // lea rax, [rbp + dst_off]
-                        try emitter.emitU32(@bitCast(dst_off));
-                        try emitter.emitStoreSlot(dst_off);
-                    }
+                    const buf_off = alloc_offsets[ii];
+                    try emitter.emitBytes(&.{ 0x48, 0x8D, 0x85 }); // lea rax, [rbp + buf_off]
+                    try emitter.emitU32(@bitCast(buf_off));
+                    try emitter.emitStoreSlot(dst_off);
                     // Initialize READ_ONLY flag for slot.
                     try emitter.emitMovRegImm64(0xB8, if ((inst.flags & bc.FlagReadOnly) != 0) 1 else 0);
                     try emitter.emitStoreSlot(dst_ro_off);
@@ -1604,12 +1620,10 @@ fn compileBytecodeProcs(
                     try emitter.emitStoreSlot(dst_ro_off);
                 },
                 .load => {
-                    try emitter.emitLoadSlot(a_off);
-                    if (inst.aux > 0) {
-                        const field_off: u32 = inst.aux * 8;
-                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x80 }); // mov rax, [rax + field_off]
-                        try emitter.emitU32(field_off);
-                    }
+                    const field_off: u32 = inst.aux * 8;
+                    try emitter.emitLoadSlot(a_off); // rax = base ptr
+                    try emitter.emitBytes(&.{ 0x48, 0x8B, 0x80 }); // mov rax, [rax + field_off]
+                    try emitter.emitU32(field_off);
                     try emitter.emitStoreSlot(dst_off);
                 },
                 .store => {
@@ -1618,17 +1632,12 @@ fn compileBytecodeProcs(
                     try emitter.emitBytes(&.{ 0x48, 0x85, 0xC0 }); // test rax, rax
                     try emitter.emitBytes(&.{ 0x0F, 0x85 }); // jnz sigsegv_lbl ("panic: write to const memory\n")
                     try emitter.emitRel32Patch(sigsegv_lbl);
-                    if (inst.aux > 0) {
-                        const field_off: u32 = inst.aux * 8;
-                        try emitter.emitLoadSlot(a_off); // rax = base ptr
-                        try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D }); // mov rcx, [rbp + b_off]
-                        try emitter.emitU32(@bitCast(b_off));
-                        try emitter.emitBytes(&.{ 0x48, 0x89, 0x88 }); // mov [rax + field_off], rcx
-                        try emitter.emitU32(field_off);
-                    } else {
-                        try emitter.emitLoadSlot(b_off);
-                        try emitter.emitStoreSlot(a_off);
-                    }
+                    const field_off: u32 = inst.aux * 8;
+                    try emitter.emitLoadSlot(a_off); // rax = base ptr
+                    try emitter.emitBytes(&.{ 0x48, 0x8B, 0x8D }); // mov rcx, [rbp + b_off]
+                    try emitter.emitU32(@bitCast(b_off));
+                    try emitter.emitBytes(&.{ 0x48, 0x89, 0x88 }); // mov [rax + field_off], rcx
+                    try emitter.emitU32(field_off);
                 },
                 .load_global => {
                     // mov r11, imm64 (patched to globals_vaddr + inst.aux * 8)
