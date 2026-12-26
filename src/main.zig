@@ -34,6 +34,17 @@ pub fn writeElapsed(w: *std.Io.Writer, ns_signed: i96) std.Io.Writer.Error!void 
     try w.print("{d}.{d:0>9}s", .{ seconds, rem_ns });
 }
 
+fn printDebugUsage(w: *std.Io.Writer) !void {
+    try w.writeAll(
+        \\Usage:
+        \\  hashed debug tokens <path>                Print lexer tokens
+        \\  hashed debug ast <path>                   Print parsed AST
+        \\  hashed debug inspect <file.elf|.so>       Inspect .hashed.meta and .hashed.bc sections
+        \\
+    );
+    try w.flush();
+}
+
 fn printUsage(w: *std.Io.Writer) !void {
     try w.writeAll(
         \\Usage:
@@ -45,9 +56,7 @@ fn printUsage(w: *std.Io.Writer) !void {
         \\  hashed build [<path>]                     Run build { ... } blocks and compile
         \\  hashed spirv <path> [-o <out.spv>] --stage vertex|fragment|compute [--entry <proc>]
         \\  hashed c <file.c>                         Invoke built-in C23 compiler
-        \\  hashed inspect <file.elf|.so>             Inspect .hashed.meta and .hashed.bc sections
-        \\  hashed tokens <path>                      Print lexer tokens
-        \\  hashed ast <path>                         Print parsed AST
+        \\  hashed debug <subcommand> ...             Compiler debugging tools (tokens, ast, inspect)
         \\
     );
     try w.flush();
@@ -198,9 +207,27 @@ pub fn main(init: std.process.Init) !void {
         try stdout.print("Compiled project {s} -> {s} ({d} bytes)\n", .{ proj.project_name, proj.default_out, elf.len });
         try stdout.flush();
     } else {
+        var is_debug_sub = false;
         const mode: CliMode = if (std.mem.eql(u8, args[1], "-h") or std.mem.eql(u8, args[1], "--help"))
             .help
-        else if (std.mem.eql(u8, args[1], "bytecode"))
+        else if (std.mem.eql(u8, args[1], "debug")) blk: {
+            if (args.len < 3 or std.mem.eql(u8, args[2], "-h") or std.mem.eql(u8, args[2], "--help")) {
+                try printDebugUsage(stdout);
+                return;
+            }
+            is_debug_sub = true;
+            if (std.mem.eql(u8, args[2], "tokens"))
+                break :blk .tokens
+            else if (std.mem.eql(u8, args[2], "ast"))
+                break :blk .ast
+            else if (std.mem.eql(u8, args[2], "inspect"))
+                break :blk .inspect
+            else {
+                try stderr.print("Unknown debug subcommand: {s}\n", .{args[2]});
+                try printDebugUsage(stderr);
+                return error.UnknownDebugSubcommand;
+            }
+        } else if (std.mem.eql(u8, args[1], "bytecode"))
             .bytecode
         else if (std.mem.eql(u8, args[1], "native"))
             .native
@@ -208,16 +235,10 @@ pub fn main(init: std.process.Init) !void {
             .run
         else if (std.mem.eql(u8, args[1], "build"))
             .build
-        else if (std.mem.eql(u8, args[1], "tokens"))
-            .tokens
-        else if (std.mem.eql(u8, args[1], "ast"))
-            .ast
         else if (std.mem.eql(u8, args[1], "spirv"))
             .spirv
         else if (std.mem.eql(u8, args[1], "c"))
             .c
-        else if (std.mem.eql(u8, args[1], "inspect"))
-            .inspect
         else if (std.mem.eql(u8, args[1], "sharedlib"))
             .sharedlib
         else
@@ -229,10 +250,9 @@ pub fn main(init: std.process.Init) !void {
         }
 
         // Parse optional path and flags
-        var target_path_opt: ?[]const u8 = if (mode == .compile)
-            args[1]
-        else if (args.len >= 3 and !std.mem.startsWith(u8, args[2], "-"))
-            args[2]
+        const path_arg_idx: usize = if (mode == .compile) 1 else if (is_debug_sub) 3 else 2;
+        var target_path_opt: ?[]const u8 = if (args.len > path_arg_idx and !std.mem.startsWith(u8, args[path_arg_idx], "-"))
+            args[path_arg_idx]
         else
             null;
 
@@ -240,7 +260,7 @@ pub fn main(init: std.process.Init) !void {
         var is_static = false;
         var stage: codegen_spirv.Stage = .compute;
         var entry_name: []const u8 = "main";
-        var arg_i: usize = if (mode == .compile) 2 else if (target_path_opt != null) 3 else 2;
+        var arg_i: usize = if (target_path_opt != null) path_arg_idx + 1 else path_arg_idx;
         while (arg_i < args.len) : (arg_i += 1) {
             if (std.mem.eql(u8, args[arg_i], "--")) {
                 break;
